@@ -46,9 +46,9 @@ GitHub braucht keinen Zugang zum VPS, und der VPS braucht keine Zugangsdaten fü
 
 ### Einmalige Einrichtung
 
-1. **Image öffentlich machen** (einmalig nach dem ersten grünen CI-Lauf): Auf GitHub unter
-   *Packages → weihnachts-wichtel → Package settings → Change visibility → Public*. Neue
-   Pakete sind standardmäßig privat, auch bei öffentlichen Repos.
+1. **Image öffentlich?** Das Paket übernimmt normalerweise die Sichtbarkeit des öffentlichen
+   Repos. Falls `docker pull ghcr.io/juvaud/weihnachts-wichtel` auf dem VPS „denied“ meldet: auf
+   GitHub unter *Packages → weihnachts-wichtel → Package settings → Change visibility → Public*.
 
 2. **Stack anlegen** (Dockge legt Stacks unter `/opt/stacks/` an):
    ```sh

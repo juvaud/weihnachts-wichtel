@@ -1,0 +1,24 @@
+[Unit]
+Description=Weihnachts-Wichtel
+After=network.target
+
+[Service]
+Type=simple
+User=wichtel
+WorkingDirectory=/opt/weihnachts-wichtel/current
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=3000
+Environment=ORIGIN=https://wichteln.example.org
+Environment=DATABASE_PATH=/var/lib/wichtel/wichtel.db
+ExecStart=/usr/bin/node build
+Restart=on-failure
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/wichtel
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,10 @@
+[Unit]
+Description=Weihnachts-Wichtel: deploy new production commits
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=wichtel
+Environment=DATABASE_PATH=/var/lib/wichtel/wichtel.db
+ExecStart=/opt/weihnachts-wichtel/current/deploy/deploy.sh

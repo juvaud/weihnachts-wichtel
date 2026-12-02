@@ -1,0 +1,118 @@
+<script lang="ts">
+	import { enhance } from '$app/forms';
+	import WishFields from '#lib/WishFields.svelte';
+	import { formatDate, priorityStars } from '#lib/date.js';
+	import { formatEuro } from '#lib/money.js';
+	import type { PageProps } from './$types';
+
+	let { data, form }: PageProps = $props();
+
+	let editing = $state<number | null>(null);
+	const total = $derived(data.wishes.reduce((sum, w) => sum + (w.price_cents ?? 0), 0));
+</script>
+
+<h1>Meine Wunschliste</h1>
+
+{#if data.open}
+	<p class="muted">
+		Bis zum <strong>{formatDate(data.event.wishlist_deadline)}</strong> kannst du deine Liste
+		bearbeiten. Die anderen suchen sich daraus gemeinsam Geschenke für ca.
+		{formatEuro(data.event.budget_cents)} aus. Mehr Auswahl hilft ihnen dabei.
+	</p>
+{:else}
+	<p class="error">
+		Der Stichtag ({formatDate(data.event.wishlist_deadline)}) ist vorbei, deine Liste ist jetzt
+		gesperrt. Wenn etwas Wichtiges fehlt, sag dem Admin Bescheid.
+	</p>
+{/if}
+
+<p class="muted">
+	{data.wishes.length} Wünsche · zusammen {formatEuro(total)}
+	{#if data.open && total < data.event.budget_cents}
+		<span class="badge warn">noch unter {formatEuro(data.event.budget_cents)}</span>
+	{/if}
+</p>
+
+{#each data.wishes as wish (wish.id)}
+	<div class="card">
+		{#if editing === wish.id}
+			<form
+				method="post"
+				action="?/update"
+				use:enhance={() =>
+					async ({ result, update }) => {
+						await update({ reset: false });
+						if (result.type === 'success') editing = null;
+					}}
+			>
+				{#if form?.message && form.id === wish.id}<p class="error">{form.message}</p>{/if}
+				<input type="hidden" name="id" value={wish.id} />
+				<WishFields {wish} />
+				<div class="actions">
+					<button>Speichern</button>
+					<button type="button" class="secondary" onclick={() => (editing = null)}>Abbrechen</button>
+				</div>
+			</form>
+		{:else}
+			<div class="wish">
+				<div>
+					<strong>{wish.title}</strong>
+					<span class="muted">{priorityStars(wish.priority)}</span>
+					<div class="muted">
+						{formatEuro(wish.price_cents)}
+						{#if wish.url}· <a href={wish.url} target="_blank" rel="noopener noreferrer">Link</a>{/if}
+					</div>
+					{#if wish.note}<p class="note">{wish.note}</p>{/if}
+				</div>
+				{#if data.open}
+					<div class="actions">
+						<button class="secondary" onclick={() => (editing = wish.id)}>Bearbeiten</button>
+						<form method="post" action="?/delete" use:enhance>
+							<input type="hidden" name="id" value={wish.id} />
+							<button class="link">Löschen</button>
+						</form>
+					</div>
+				{/if}
+			</div>
+		{/if}
+	</div>
+{:else}
+	<p class="card muted">Noch keine Wünsche eingetragen.</p>
+{/each}
+
+{#if data.open}
+	<h2>Neuer Wunsch</h2>
+	<form method="post" action="?/add" class="card" use:enhance>
+		{#if form?.message && !form.id}<p class="error">{form.message}</p>{/if}
+		<WishFields />
+		<button>Hinzufügen</button>
+	</form>
+{/if}
+
+<p class="muted">🤫 Du siehst hier nie, was die anderen auswählen oder kommentieren.</p>
+
+<style>
+	.wish {
+		display: flex;
+		justify-content: space-between;
+		gap: 1rem;
+	}
+	.actions {
+		display: flex;
+		gap: 0.75rem;
+		align-items: center;
+		flex-shrink: 0;
+	}
+	.actions form {
+		margin: 0;
+	}
+	.note {
+		margin: 0.4rem 0 0;
+		white-space: pre-line;
+	}
+	@media (max-width: 480px) {
+		.wish {
+			flex-direction: column;
+		}
+	}
+</style>

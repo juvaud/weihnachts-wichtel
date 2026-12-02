@@ -1,0 +1,232 @@
+<script lang="ts">
+	import { enhance } from '$app/forms';
+	import Comments from '#lib/Comments.svelte';
+	import { priorityStars } from '#lib/date.js';
+	import { formatEuro } from '#lib/money.js';
+	import type { PageProps } from './$types';
+
+	let { data }: PageProps = $props();
+
+	const viewerId = $derived(data.user!.id);
+	const budget = $derived(data.event.budget_cents);
+	const percent = $derived(Math.min(100, Math.round((data.selectedCents / budget) * 100)));
+	const over = $derived(data.selectedCents > budget);
+
+	// Every vote or comment reloads the data and the server then reports "just seen".
+	// Keep the value from when the page was opened so the markers stay until you leave.
+	let baseline = { recipient: -1, since: 0 };
+	const since = $derived.by(() => {
+		if (baseline.recipient !== data.recipient.id) {
+			baseline = { recipient: data.recipient.id, since: data.lastSeen };
+		}
+		return baseline.since;
+	});
+	const countNew = (comments: { author_id: number; created_at: number }[]) =>
+		comments.filter((c) => c.author_id !== viewerId && c.created_at > since).length;
+	const newTotal = $derived(
+		countNew(data.generalComments) + data.wishes.reduce((n, w) => n + countNew(w.comments), 0)
+	);
+</script>
+
+<p><a href="/">← Übersicht</a></p>
+<h1>Geschenke für {data.recipient.name}</h1>
+{#if newTotal}
+	<p class="new-hint">
+		<span class="badge new">{newTotal} neu</span>
+		{newTotal === 1 ? 'Neuer Kommentar' : 'Neue Kommentare'} seit deinem letzten Besuch
+	</p>
+{/if}
+
+<div class="card summary" class:done={data.finalized}>
+	<div class="totals">
+		<strong>Auswahl: {formatEuro(data.selectedCents)} von {formatEuro(budget)}</strong>
+		{#if data.finalized}
+			<span class="badge green">✓ beschlossen</span>
+		{:else if over}
+			<span class="badge warn">{formatEuro(data.selectedCents - budget)} drüber</span>
+		{:else}
+			<span class="muted">{formatEuro(budget - data.selectedCents)} frei</span>
+		{/if}
+	</div>
+	<div class="bar" class:over><div style:width="{percent}%"></div></div>
+</div>
+
+<form method="post" action="?/finalize" class="finalize" use:enhance>
+		<input type="hidden" name="value" value={data.finalized ? '0' : '1'} />
+		{#if data.finalized}
+			<button class="link">Beschluss wieder aufheben</button>
+		{:else}
+			<button disabled={data.selectedCents === 0}>Auswahl beschließen</button>
+		{/if}
+</form>
+
+{#each data.wishes as wish (wish.id)}
+	{@const voted = wish.voters.some((v) => v.id === viewerId)}
+	{@const newComments = countNew(wish.comments)}
+	<article class="card" class:selected={wish.selected}>
+		<div class="head">
+			<div>
+				<strong>{wish.title}</strong>
+				<span class="muted" title="Priorität">{priorityStars(wish.priority)}</span>
+				<div class="muted">
+					{formatEuro(wish.price_cents)}
+					{#if wish.url}· <a href={wish.url} target="_blank" rel="noopener noreferrer">Link</a>{/if}
+				</div>
+			</div>
+			<form method="post" action="?/select" use:enhance>
+				<input type="hidden" name="wish" value={wish.id} />
+				<button class:secondary={!wish.selected} disabled={data.finalized}>
+					{wish.selected ? '✓ Ausgewählt' : 'Auswählen'}
+				</button>
+			</form>
+		</div>
+
+		{#if wish.note}<p class="note">{wish.note}</p>{/if}
+
+		<div class="votes">
+			<form method="post" action="?/vote" use:enhance>
+				<input type="hidden" name="wish" value={wish.id} />
+				<button class="vote" class:active={voted} aria-pressed={voted}>👍 {wish.voters.length}</button>
+			</form>
+			<span class="muted">{wish.voters.map((v) => v.name).join(', ')}</span>
+		</div>
+
+		{#if wish.selected}
+			<div class="buyer">
+				{#if !wish.buyer_id}
+					<span class="muted">Noch niemand kauft das.</span>
+					<form method="post" action="?/buy" use:enhance>
+						<input type="hidden" name="wish" value={wish.id} />
+						<button class="secondary">🛒 Ich kaufe es</button>
+					</form>
+				{:else if wish.buyer_id === viewerId}
+					<span>🛒 <strong>Du</strong> kaufst das.</span>
+					<form method="post" action="?/bought" use:enhance>
+						<input type="hidden" name="wish" value={wish.id} />
+						<button class:secondary={!wish.bought}>{wish.bought ? '✓ Gekauft' : 'Als gekauft markieren'}</button>
+					</form>
+					{#if !wish.bought}
+						<form method="post" action="?/unbuy" use:enhance>
+							<input type="hidden" name="wish" value={wish.id} />
+							<button class="link">doch nicht</button>
+						</form>
+					{/if}
+				{:else}
+					<span>🛒 {wish.buyer} kauft das.</span>
+					{#if wish.bought}<span class="badge green">✓ gekauft</span>{/if}
+				{/if}
+			</div>
+		{/if}
+
+		<details open={newComments > 0}>
+			<summary class="muted">
+				💬 {wish.comments.length} {wish.comments.length === 1 ? 'Kommentar' : 'Kommentare'}
+				{#if newComments}<span class="badge new">{newComments} neu</span>{/if}
+			</summary>
+			<Comments comments={wish.comments} wishId={wish.id} {viewerId} {since} />
+		</details>
+	</article>
+{:else}
+	<p class="card muted">{data.recipient.name} hat noch keine Wünsche eingetragen.</p>
+{/each}
+
+<h2>Allgemeine Absprachen</h2>
+<div class="card">
+	<Comments
+		comments={data.generalComments}
+		{viewerId}
+		{since}
+		placeholder="Ideen, Fragen, Absprachen zu {data.recipient.name} …"
+	/>
+</div>
+
+<p class="muted">🤫 {data.recipient.name} sieht nichts von dieser Seite.</p>
+
+<style>
+	.new-hint {
+		margin: -0.5rem 0 1rem;
+	}
+	.summary {
+		position: sticky;
+		top: 0.5rem;
+		z-index: 1;
+		padding: 0.75rem 1rem;
+		margin-bottom: 0.5rem;
+		box-shadow: 0 4px 12px rgb(0 0 0 / 0.06);
+	}
+	.finalize {
+		margin: 0 0 1rem;
+	}
+	.summary.done {
+		border-color: var(--green);
+	}
+	.totals {
+		display: flex;
+		justify-content: space-between;
+		gap: 0.5rem;
+		flex-wrap: wrap;
+	}
+	.bar {
+		height: 8px;
+		margin-top: 0.5rem;
+		border-radius: 999px;
+		background: var(--border);
+		overflow: hidden;
+	}
+	.bar div {
+		height: 100%;
+		background: var(--green);
+		transition: width 0.3s;
+	}
+	.bar.over div {
+		background: var(--warn);
+	}
+	article.selected {
+		border-color: var(--accent);
+		border-width: 2px;
+	}
+	.head {
+		display: flex;
+		justify-content: space-between;
+		gap: 1rem;
+		align-items: flex-start;
+	}
+	.head button {
+		white-space: nowrap;
+	}
+	.head form,
+	.votes form,
+	.buyer form {
+		margin: 0;
+	}
+	.note {
+		margin: 0.5rem 0 0;
+		white-space: pre-line;
+	}
+	.votes,
+	.buyer {
+		display: flex;
+		gap: 0.75rem;
+		align-items: center;
+		flex-wrap: wrap;
+		margin-top: 0.75rem;
+	}
+	.vote {
+		background: transparent;
+		color: var(--text);
+		border-color: var(--border);
+		padding: 0.3rem 0.8rem;
+	}
+	.vote.active {
+		background: var(--green-bg);
+		border-color: var(--green);
+		color: var(--green);
+	}
+	details {
+		margin-top: 0.75rem;
+	}
+	summary {
+		cursor: pointer;
+		margin-bottom: 0.4rem;
+	}
+</style>

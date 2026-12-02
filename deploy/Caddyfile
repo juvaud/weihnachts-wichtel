@@ -1,5 +1,4 @@
 wichteln.bit-lager.de {
 	encode zstd gzip
-	# Caddy in a container on the same network: reverse_proxy wichtel:3000
-	reverse_proxy 127.0.0.1:3000
+	reverse_proxy wichtel:3000
 }

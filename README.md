@@ -38,7 +38,7 @@ Gebaut wird in der CI, auf dem VPS braucht es nur Docker:
 push auf main ──► GitHub Actions: check + test ──grün──► Image ghcr.io/juvaud/weihnachts-wichtel:latest
                                                                   │
 Dockge: Stack "weihnachts-wichtel" ◄──────── Update-Knopf ────────┘
-Caddy:  wichteln.bit-lager.de ──► 127.0.0.1:3000
+Caddy:  wichteln.bit-lager.de ──► wichtel:3000 (Netzwerk caddy_net)
 ```
 
 ### Einrichtung

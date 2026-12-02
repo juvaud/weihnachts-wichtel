@@ -11,9 +11,14 @@ services:
     volumes:
       # Database and backups (data/backups)
       - wichtel-data:/data
-    # Caddy on the host: reach the app via 127.0.0.1:3000
-    ports:
-      - 127.0.0.1:3000:3000
+    # Caddy runs as a container on this network and proxies to wichtel:3000
+    networks:
+      - caddy_net
 
 volumes:
   wichtel-data:
+
+networks:
+  caddy_net:
+    external: true
+    name: caddy_net

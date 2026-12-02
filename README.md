@@ -30,77 +30,62 @@ Passwort-Reset.
 
 Die Datenbank liegt standardmäßig in `data/wichtel.db` (über `DATABASE_PATH` änderbar).
 
-## Deployment (VPS mit Caddy)
+## Deployment (Docker, z. B. mit Dockge, hinter Caddy)
 
-Deployt wird automatisch, ohne dass GitHub Zugriff auf den VPS braucht:
+Gebaut wird in der CI, auf dem VPS braucht es nur Docker:
 
 ```
-push auf main ──► GitHub Actions: check + test ──grün──► Branch `production`
-                                                            │
-VPS: wichtel-deploy.timer (alle 2 min) ◄── git fetch ───────┘
-     └─ baut in releases/<commit>/, Backup, Symlink `current` umstellen, Neustart
+push auf main ──► GitHub Actions: check + test ──grün──► Image ghcr.io/juvaud/weihnachts-wichtel:latest
+                                                                  │
+VPS: update.sh per Cron (alle 5 min) ◄── docker compose pull ─────┘
+     └─ nur bei neuem Image: Backup der Datenbank, Container neu erstellen
 ```
 
-Schlägt der Build auf dem VPS fehl, läuft die bisherige Version einfach weiter.
+GitHub braucht keinen Zugang zum VPS, und der VPS braucht keine Zugangsdaten für die Registry
+(das Image ist öffentlich).
 
 ### Einmalige Einrichtung
 
-Voraussetzungen: Node.js 22+ unter `/usr/bin/node` (Distributionspaket oder NodeSource, kein
-nvm), git, Caddy. Der erste Push auf `main` muss durch die CI
-gelaufen sein, damit der Branch `production` existiert.
+1. **Image öffentlich machen** (einmalig nach dem ersten grünen CI-Lauf): Auf GitHub unter
+   *Packages → weihnachts-wichtel → Package settings → Change visibility → Public*. Neue
+   Pakete sind standardmäßig privat, auch bei öffentlichen Repos.
 
-```sh
-# 1. Benutzer und Verzeichnisse
-sudo useradd --system --home-dir /opt/weihnachts-wichtel --shell /usr/sbin/nologin wichtel
-sudo mkdir -p /opt/weihnachts-wichtel/releases /var/lib/wichtel
-sudo chown -R wichtel: /opt/weihnachts-wichtel /var/lib/wichtel
+2. **Stack anlegen** (Dockge legt Stacks unter `/opt/stacks/` an):
+   ```sh
+   sudo mkdir -p /opt/stacks/weihnachts-wichtel/data
+   cd /opt/stacks/weihnachts-wichtel
+   sudo chown 1000:1000 data      # die App läuft im Container als uid 1000
+   sudo curl -fsSLo compose.yaml https://raw.githubusercontent.com/juvaud/weihnachts-wichtel/main/deploy/compose.yaml
+   sudo curl -fsSLo update.sh https://raw.githubusercontent.com/juvaud/weihnachts-wichtel/main/deploy/update.sh
+   sudo chmod +x update.sh
+   sudo ./update.sh               # zieht das Image und startet den Container
+   ```
+   Danach taucht der Stack in Dockge auf. `docker ps` sollte `wichtel` als `healthy` zeigen.
 
-# 2. Repo holen (öffentlich, daher ohne Schlüssel) und erste Version bauen
-sudo -u wichtel git clone --bare https://github.com/<user>/weihnachts-wichtel.git /opt/weihnachts-wichtel/repo
-sudo -u wichtel git -C /opt/weihnachts-wichtel/repo show production:deploy/deploy.sh > /tmp/deploy.sh
-sudo -u wichtel env RESTART=true bash /tmp/deploy.sh
+3. **Caddy** (Block aus `deploy/Caddyfile`):
+   - Caddy direkt auf dem Host: `reverse_proxy 127.0.0.1:3000`, so wie in `compose.yaml` vorgesehen.
+   - Caddy als Container: In `compose.yaml` `ports` entfernen, das Netzwerk von Caddy eintragen
+     (Kommentar in der Datei) und `reverse_proxy wichtel:3000` verwenden.
 
-# 3. Neustart-Recht für das Deploy-Skript (nur dieser eine Befehl)
-cd /opt/weihnachts-wichtel/current
-sudo install -m 440 deploy/sudoers-wichtel /etc/sudoers.d/wichtel && sudo visudo -c
+4. **Cronjobs** (als root, `sudo crontab -e`):
+   ```
+   */5 * * * * /opt/stacks/weihnachts-wichtel/update.sh >> /var/log/wichtel-update.log 2>&1
+   0 3 * * *   docker exec wichtel node scripts/backup.js >> /var/log/wichtel-update.log 2>&1
+   ```
 
-# 4. Dienste installieren (Domain steht in deploy/wichtel.service als ORIGIN)
-sudo cp deploy/wichtel.service deploy/wichtel-deploy.service deploy/wichtel-deploy.timer /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now wichtel wichtel-deploy.timer
-
-# 5. Tägliches Backup
-echo '0 3 * * * /opt/weihnachts-wichtel/current/deploy/backup.sh' | sudo crontab -u wichtel -
-```
-
-Den Inhalt von `deploy/Caddyfile` in die Caddy-Konfiguration übernehmen
-und `sudo systemctl reload caddy`. Caddy kümmert sich um HTTPS.
-
-**Wichtig:** `ORIGIN` muss exakt der öffentlichen URL entsprechen, sonst lehnt SvelteKit
-Formular-Absendungen ab (CSRF-Schutz).
-
-Die angepasste `wichtel.service` liegt nur in `/etc/systemd/system/`. Änderungen an der Datei
-im Repo musst du von Hand übernehmen. Das gilt auch für die beiden `wichtel-deploy.*`-Dateien.
+**Wichtig:** `ORIGIN` in `compose.yaml` muss exakt der öffentlichen URL entsprechen, sonst lehnt
+SvelteKit Formular-Absendungen ab (CSRF-Schutz).
 
 ### Im Betrieb
 
-```sh
-journalctl -u wichtel-deploy -f      # Deploy-Log
-journalctl -u wichtel -f             # App-Log
-sudo -u wichtel /opt/weihnachts-wichtel/current/deploy/deploy.sh --force   # Deploy erzwingen
-```
-
-**Rollback:** Die letzten 3 Versionen liegen in `/opt/weihnachts-wichtel/releases/`.
-```sh
-sudo -u wichtel ln -sfn /opt/weihnachts-wichtel/releases/<commit> /opt/weihnachts-wichtel/current
-sudo systemctl restart wichtel
-```
-Diese Version bleibt aktiv, bis ein neuer Commit auf `production` landet. Ein fehlgeschlagener Build wird
-nicht automatisch wiederholt (Marker `releases/<commit>.failed`), sondern erst beim nächsten
-Commit oder mit `--force`.
-
-Backups liegen in `/var/lib/wichtel/backups/` (30 Tage, plus eins vor jedem Deploy). Am besten
-zusätzlich regelmäßig vom Server wegkopieren.
+- **Logs:** `docker logs -f wichtel` und `/var/log/wichtel-update.log`
+- **Backups:** `data/backups/` im Stack-Verzeichnis (30 Tage, plus eins vor jedem Update).
+  Am besten zusätzlich regelmäßig vom Server wegkopieren.
+- **Rollback:** In `compose.yaml` (z. B. in Dockge) `:latest` durch einen älteren Stand ersetzen,
+  etwa `:sha-508ab28` (alle Tags stehen unter *Packages* auf GitHub), dann `./update.sh`. Solange
+  dort kein `latest` steht, bleibt diese Version aktiv.
+- **Änderungen an `compose.yaml` oder `update.sh` im Repo** werden nicht automatisch übernommen,
+  die Dateien auf dem VPS bei Bedarf neu herunterladen.
 
 ## Nächstes Jahr
 

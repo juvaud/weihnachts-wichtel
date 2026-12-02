@@ -1,3 +1,0 @@
-# Lets the deploy script restart the app, and nothing else.
-# Install: sudo install -m 440 deploy/sudoers-wichtel /etc/sudoers.d/wichtel && sudo visudo -c
-wichtel ALL=(root) NOPASSWD: /usr/bin/systemctl restart wichtel

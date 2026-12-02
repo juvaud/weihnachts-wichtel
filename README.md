@@ -64,7 +64,7 @@ sudo -u wichtel env RESTART=true bash /tmp/deploy.sh
 cd /opt/weihnachts-wichtel/current
 sudo install -m 440 deploy/sudoers-wichtel /etc/sudoers.d/wichtel && sudo visudo -c
 
-# 4. Domain in deploy/wichtel.service (ORIGIN) eintragen, dann Dienste installieren
+# 4. Dienste installieren (Domain steht in deploy/wichtel.service als ORIGIN)
 sudo cp deploy/wichtel.service deploy/wichtel-deploy.service deploy/wichtel-deploy.timer /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now wichtel wichtel-deploy.timer
@@ -73,7 +73,7 @@ sudo systemctl enable --now wichtel wichtel-deploy.timer
 echo '0 3 * * * /opt/weihnachts-wichtel/current/deploy/backup.sh' | sudo crontab -u wichtel -
 ```
 
-Den Inhalt von `deploy/Caddyfile` (mit deiner Domain) in die Caddy-Konfiguration übernehmen
+Den Inhalt von `deploy/Caddyfile` in die Caddy-Konfiguration übernehmen
 und `sudo systemctl reload caddy`. Caddy kümmert sich um HTTPS.
 
 **Wichtig:** `ORIGIN` muss exakt der öffentlichen URL entsprechen, sonst lehnt SvelteKit

@@ -18,7 +18,8 @@ COPY --from=build /app/node_modules node_modules
 COPY --from=build /app/build build
 COPY scripts scripts
 
-# The `node` user has uid 1000: the mounted data directory must belong to it.
+# A fresh named volume copies this directory's ownership, so the app can write to it.
+RUN mkdir /data && chown node:node /data
 USER node
 VOLUME /data
 EXPOSE 3000

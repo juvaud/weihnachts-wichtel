@@ -50,24 +50,21 @@ GitHub braucht keinen Zugang zum VPS, und der VPS braucht keine Zugangsdaten fü
    Repos. Falls `docker pull ghcr.io/juvaud/weihnachts-wichtel` auf dem VPS „denied“ meldet: auf
    GitHub unter *Packages → weihnachts-wichtel → Package settings → Change visibility → Public*.
 
-2. **Stack anlegen** (Dockge legt Stacks unter `/opt/stacks/` an):
-   ```sh
-   sudo mkdir -p /opt/stacks/weihnachts-wichtel/data
-   cd /opt/stacks/weihnachts-wichtel
-   sudo chown 1000:1000 data      # die App läuft im Container als uid 1000
-   sudo curl -fsSLo compose.yaml https://raw.githubusercontent.com/juvaud/weihnachts-wichtel/main/deploy/compose.yaml
-   sudo curl -fsSLo update.sh https://raw.githubusercontent.com/juvaud/weihnachts-wichtel/main/deploy/update.sh
-   sudo chmod +x update.sh
-   sudo ./update.sh               # zieht das Image und startet den Container
-   ```
-   Danach taucht der Stack in Dockge auf. `docker ps` sollte `wichtel` als `healthy` zeigen.
+2. **Stack in Dockge anlegen:** *+ Compose*, Name `weihnachts-wichtel`, Inhalt von
+   `deploy/compose.yaml` einfügen, *Deploy*. Dockge zieht das Image und startet den Container;
+   er sollte nach einigen Sekunden als `healthy` erscheinen. Die Datenbank liegt im Volume
+   `wichtel-data`.
 
 3. **Caddy** (Block aus `deploy/Caddyfile`):
    - Caddy direkt auf dem Host: `reverse_proxy 127.0.0.1:3000`, so wie in `compose.yaml` vorgesehen.
    - Caddy als Container: In `compose.yaml` `ports` entfernen, das Netzwerk von Caddy eintragen
      (Kommentar in der Datei) und `reverse_proxy wichtel:3000` verwenden.
 
-4. **Cronjobs** (als root, `sudo crontab -e`):
+4. **Automatische Updates (optional):** Dockge aktualisiert nicht von selbst. Ohne Automatik
+   klickst du nach einem Push in Dockge auf *Update*. Automatisch geht es mit `deploy/update.sh`:
+   Das Skript legst du neben die `compose.yaml` des Stacks (Dockge: `/opt/stacks/weihnachts-wichtel/`)
+   und trägst es als root-Cronjob ein (`sudo crontab -e`). Es prüft alle 5 Minuten auf ein neues
+   Image und macht vor jedem Update ein Backup:
    ```
    */5 * * * * /opt/stacks/weihnachts-wichtel/update.sh >> /var/log/wichtel-update.log 2>&1
    0 3 * * *   docker exec wichtel node scripts/backup.js >> /var/log/wichtel-update.log 2>&1
@@ -79,10 +76,10 @@ SvelteKit Formular-Absendungen ab (CSRF-Schutz).
 ### Im Betrieb
 
 - **Logs:** `docker logs -f wichtel` und `/var/log/wichtel-update.log`
-- **Backups:** `data/backups/` im Stack-Verzeichnis (30 Tage, plus eins vor jedem Update).
-  Am besten zusätzlich regelmäßig vom Server wegkopieren.
+- **Backups:** `/data/backups/` im Container (30 Tage, plus eins vor jedem Update durch
+  `update.sh`). Vom Server holen: `docker cp wichtel:/data/backups ./wichtel-backups`.
 - **Rollback:** In `compose.yaml` (z. B. in Dockge) `:latest` durch einen älteren Stand ersetzen,
-  etwa `:sha-508ab28` (alle Tags stehen unter *Packages* auf GitHub), dann `./update.sh`. Solange
+  etwa `:sha-ff2742a` (alle Tags stehen unter *Packages* auf GitHub), dann *Update* in Dockge. Solange
   dort kein `latest` steht, bleibt diese Version aktiv.
 - **Änderungen an `compose.yaml` oder `update.sh` im Repo** werden nicht automatisch übernommen,
   die Dateien auf dem VPS bei Bedarf neu herunterladen.

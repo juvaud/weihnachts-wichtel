@@ -1,5 +1,5 @@
-# Dockge stack: /opt/stacks/weihnachts-wichtel/compose.yaml
-# Before the first start: mkdir data && chown 1000:1000 data
+# Dockge stack "weihnachts-wichtel": paste this file into the compose editor and deploy.
+# Dockge's "Update" button pulls the newest image and recreates the container.
 services:
   wichtel:
     image: ghcr.io/juvaud/weihnachts-wichtel:latest
@@ -9,7 +9,8 @@ services:
       # Must match the public URL exactly, or form submissions are rejected (CSRF check)
       ORIGIN: https://wichteln.bit-lager.de
     volumes:
-      - ./data:/data
+      # Database and backups (data/backups); survives updates and re-creating the stack
+      - wichtel-data:/data
     # Caddy on the host: reach the app via 127.0.0.1:3000
     ports:
       - 127.0.0.1:3000:3000
@@ -17,6 +18,9 @@ services:
     # `reverse_proxy wichtel:3000` in the Caddyfile.
     # networks:
     #   - caddy
+
+volumes:
+  wichtel-data:
 
 # networks:
 #   caddy:

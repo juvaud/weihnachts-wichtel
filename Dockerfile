@@ -18,11 +18,11 @@ COPY --from=build /app/node_modules node_modules
 COPY --from=build /app/build build
 COPY scripts scripts
 
-# A fresh named volume copies this directory's ownership, so the app can write to it.
-RUN mkdir /data && chown node:node /data
-USER node
+RUN mkdir /data && chown node:node /data && chmod +x scripts/entrypoint.sh
 VOLUME /data
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
 	CMD node -e "fetch('http://127.0.0.1:3000/login').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+# Starts as root only to fix /data ownership, then runs the app as `node`.
+ENTRYPOINT ["/app/scripts/entrypoint.sh"]
 CMD ["node", "build"]

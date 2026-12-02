@@ -29,7 +29,7 @@ if [ "${1:-}" != "--force" ]; then
 fi
 
 echo "Deploying $SHA (was $CURRENT)"
-trap 'touch "$RELEASE.failed"; echo "Deploy of $SHA failed, still running $CURRENT" >&2' ERR
+trap 'cd "$BASE"; rm -rf "$RELEASE"; touch "$RELEASE.failed"; echo "Deploy of $SHA failed, still running $CURRENT" >&2' ERR
 rm -f "$RELEASE.failed"
 rm -rf "$RELEASE"
 mkdir -p "$RELEASE"

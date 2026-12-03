@@ -99,6 +99,8 @@ check "amount required when settling up" "$(post tom "$PLAN?/bought" -d wish=$WI
 check "only the buyer marks as bought" "$(post julian "$PLAN?/bought" -d wish=$WISH -d paid=70)" "403"
 post tom "$PLAN?/bought" -d wish=$WISH -d paid=60 >/dev/null
 get julian "$PLAN" >/dev/null; contains "selection uses the paid amount" "84,99"
+contains "select button says what it means" "Wird geschenkt"
+get tom "$PLAN" >/dev/null; contains "buyer gets the amount dialog" "<dialog"; contains "paid amount shown" "gekauft für 60"
 # 60 € for Anna, shared by Julian and Tom: Julian owes Tom 30 €
 get julian /abrechnung >/dev/null
 contains "julian pays tom" "Du überweist <strong>Tom</strong>"
@@ -114,7 +116,9 @@ lacks "anna not told about her open gifts" "nicht gekauft"
 # --- Gift ideas from the givers ---
 post julian "$PLAN?/idea" -d title=GUTSCHEINIDEE -d price=15 -d priority=2 >/dev/null
 IDEA=$(sql "SELECT id FROM wishes WHERE title = 'GUTSCHEINIDEE'")
+post tom "$PLAN?/vote" -d wish=$IDEA -d value=1 >/dev/null
 get tom "$PLAN" >/dev/null; contains "givers see the idea" "GUTSCHEINIDEE"; contains "idea shows its author" "Idee von Julian"
+before "own wishes before ideas, even with more votes" Buch GUTSCHEINIDEE
 post anna "/meine-liste?/update" -d id=$IDEA -d title=HACK -d price=1 -d priority=2 >/dev/null
 post anna "/meine-liste?/delete" -d id=$IDEA >/dev/null
 check "anna cannot edit or delete the idea" "$(sql "SELECT title FROM wishes WHERE id = $IDEA")" "GUTSCHEINIDEE"
@@ -145,7 +149,8 @@ check "foreign origin rejected (CSRF)" "$(curl -s -b "$D/tom" -H 'Origin: https:
 post julian "$PLAN?/finalize" -d value=1 >/dev/null
 check "selection locked after finalize" "$(post julian "$PLAN?/select" -d wish=$BOOK)" "409"
 sql "UPDATE events SET wishlist_deadline = '2000-01-01', vote_deadline = '2000-01-02'"
-check "wishlist locked after deadline" "$(post anna "/meine-liste?/add" -d title=Spät -d price=1 -d priority=2)" "409"
+check "wishlist stays editable after the deadline" "$(post anna "/meine-liste?/add" -d title=Spät -d price=1 -d priority=2)" "200"
+check "wishes cannot be deleted after the deadline" "$(post anna "/meine-liste?/delete" -d id=$BOOK)" "409"
 
 # --- Settlement switched off ---
 check "admin switches settlement off" "$(post julian "/admin?/event" -d wishlist_deadline=2000-01-01 -d vote_deadline=2000-01-02 -d budget=120)" "200"
@@ -153,6 +158,14 @@ check "settlement page gone" "$(get julian /abrechnung)" "404 "
 post tom "$PLAN?/unbought" -d wish=$WISH >/dev/null
 check "amount optional without settlement" "$(post tom "$PLAN?/bought" -d wish=$WISH -d paid=)" "200"
 check "bought without amount" "$(sql "SELECT bought || '/' || COALESCE(paid_cents, '-') FROM wishes WHERE id = $WISH")" "1/-"
+
+# --- Starting the round over ---
+check "only admins can reset" "$(post tom "/admin?/reset" -d confirm=on)" "403"
+check "reset needs the checkbox" "$(post julian "/admin?/reset" -d x=1)" "400"
+check "reset" "$(post julian "/admin?/reset" -d confirm=on)" "200"
+check "everything planned is gone" "$(sql "SELECT (SELECT COUNT(*) FROM wishes) + (SELECT COUNT(*) FROM votes) + (SELECT COUNT(*) FROM comments) + (SELECT COUNT(*) FROM recipient_status)")" "0"
+check "people stay" "$(sql "SELECT COUNT(*) FROM users")" "3"
+ls "$TMP"/backups/wichtel-*-vor-neustart.db >/dev/null 2>&1 && pass "backup before reset" || fail "backup before reset"
 
 check "logout" "$(post tom /logout -d x=1)" "303"
 check "logged out user redirected" "$(get tom /)" "303 $B/login"

@@ -6,7 +6,7 @@ des Budgets (Standard 120 €) aus. Die beschenkte Person sieht nie, was für si
 
 ## Ablauf
 
-1. **Wünsche eintragen** bis zum Wunschlisten-Stichtag (danach ist die eigene Liste gesperrt)
+1. **Wünsche eintragen** bis zum Wunschlisten-Stichtag (danach kann man noch ergänzen und ändern, aber nichts mehr löschen)
 2. **Abstimmen & auswählen**: 👍/👎 pro Wunsch, Wünsche auswählen (Summe gegenüber Budget),
    Kommentare pro Wunsch und allgemein pro Person, Auswahl „beschließen“ (sperrt die Auswahl).
    Die Schenkenden können eigene Ideen ergänzen (z. B. Gutscheine), die der Beschenkte nie sieht.

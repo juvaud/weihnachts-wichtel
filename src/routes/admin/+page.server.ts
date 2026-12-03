@@ -1,7 +1,9 @@
 import { error, fail } from '@sveltejs/kit';
-import { db } from '#lib/server/db.js';
+import { mkdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { db, path as dbPath } from '#lib/server/db.js';
 import { createInvite } from '#lib/server/auth.js';
-import { currentEvent } from '#lib/server/gifts.js';
+import { currentEvent, resetEvent } from '#lib/server/gifts.js';
 import { parseEuro } from '#lib/money.js';
 import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
@@ -63,6 +65,21 @@ export const actions: Actions = {
 			 VALUES (?, ?, ?, ?, ?)`
 		).run(next, `${next}-12-10`, `${next}-12-18`, budget_cents, settle_up);
 		return { eventMessage: `Wichteln ${next} angelegt ✓` };
+	},
+
+	reset: async ({ request, locals }) => {
+		requireAdmin(locals);
+		const form = await request.formData();
+		if (!form.get('confirm')) return fail(400, { resetMessage: 'Bitte das Häkchen setzen.' });
+
+		// Same place and naming as scripts/backup.js, so it is cleaned up after 30 days too.
+		const dir = join(dirname(dbPath), 'backups');
+		mkdirSync(dir, { recursive: true });
+		const stamp = new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-');
+		await db.backup(join(dir, `wichtel-${stamp}-vor-neustart.db`));
+
+		resetEvent(currentEvent().id);
+		return { resetMessage: 'Alles gelöscht – die Runde startet neu ✓' };
 	},
 
 	addUser: async (event) => {

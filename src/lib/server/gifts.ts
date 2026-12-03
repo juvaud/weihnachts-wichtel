@@ -54,7 +54,8 @@ export function phase(event: Event): Phase {
 	return 'buy';
 }
 
-export function wishlistOpen(event: Event): boolean {
+/** Until the wishlist deadline wishes can be deleted; afterwards the others may already be planning with them. */
+export function wishesDeletable(event: Event): boolean {
 	return phase(event) === 'wishes';
 }
 
@@ -99,6 +100,15 @@ export function deleteWish(eventId: number, ownerId: number, wishId: number) {
 		eventId,
 		ownerId
 	);
+}
+
+/** Starts the current round over: wishes, ideas, votes, comments and decisions go; people and settings stay. */
+export function resetEvent(eventId: number) {
+	db.transaction(() => {
+		for (const table of ['comments', 'comment_reads', 'recipient_status', 'wishes']) {
+			db.prepare(`DELETE FROM ${table} WHERE event_id = ?`).run(eventId);
+		}
+	})();
 }
 
 // --- Gift planning for someone else. The recipient must never reach any of this. ---
@@ -189,6 +199,8 @@ export function recipientView(eventId: number, recipientId: number, viewerId: nu
 		}))
 		.sort(
 			(a, b) =>
+				// The recipient's own wishes first, the givers' ideas below
+				Number(a.added_by !== null) - Number(b.added_by !== null) ||
 				b.selected - a.selected ||
 				b.up.length - b.down.length - (a.up.length - a.down.length) ||
 				a.priority - b.priority

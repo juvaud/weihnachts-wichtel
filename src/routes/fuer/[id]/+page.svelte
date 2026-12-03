@@ -3,8 +3,9 @@
 	import { enhance } from '$app/forms';
 	import { invalidate } from '$app/navigation';
 	import Comments from '#lib/Comments.svelte';
+	import PaidDialog from '#lib/PaidDialog.svelte';
 	import { priorityStars } from '#lib/date.js';
-	import { euroInput, formatEuro } from '#lib/money.js';
+	import { formatEuro } from '#lib/money.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -116,7 +117,7 @@
 			<form method="post" action="?/select" use:enhance>
 				<input type="hidden" name="wish" value={wish.id} />
 				<button class:secondary={!wish.selected} disabled={data.finalized}>
-					{wish.selected ? '✓ Ausgewählt' : 'Auswählen'}
+					{wish.selected ? '✓ Wird geschenkt' : '🎁 Schenken'}
 				</button>
 			</form>
 		</div>
@@ -150,26 +151,22 @@
 					</form>
 				{:else if wish.buyer_id === viewerId}
 					<span>🛒 <strong>Du</strong> kaufst das.</span>
-					{#if wish.bought}<span class="badge green">✓ gekauft</span>{/if}
-					<form method="post" action="?/bought" class="paid" use:enhance>
-						<input type="hidden" name="wish" value={wish.id} />
-						<input
-							name="paid"
-							inputmode="decimal"
-							defaultValue={euroInput(wish.paid_cents ?? wish.price_cents)}
-							placeholder="Betrag"
-							aria-label="Insgesamt bezahlt in Euro"
-							required={!!data.event.settle_up}
-						/>
-						<button class:secondary={!!wish.bought}>{wish.bought ? 'Betrag ändern' : '✓ Gekauft'}</button>
-					</form>
+					{#if wish.bought}
+						<span class="badge green">
+							✓ gekauft{wish.paid_cents !== null ? ` für ${formatEuro(wish.paid_cents)}` : ''}
+						</span>
+					{/if}
+					<PaidDialog
+						wishId={wish.id}
+						title={wish.title}
+						cents={wish.paid_cents ?? wish.price_cents}
+						bought={!!wish.bought}
+						required={!!data.event.settle_up}
+					/>
 					<form method="post" action={wish.bought ? '?/unbought' : '?/unbuy'} use:enhance>
 						<input type="hidden" name="wish" value={wish.id} />
 						<button class="link">{wish.bought ? 'doch nicht gekauft' : 'doch nicht'}</button>
 					</form>
-					{#if data.event.settle_up && !wish.bought}
-						<p class="muted hint">Gesamtpreis inkl. Versand – wird auf alle Schenkenden aufgeteilt.</p>
-					{/if}
 				{:else}
 					<span>🛒 {wish.buyer} kauft das.</span>
 					{#if wish.bought}<span class="badge green">✓ gekauft</span>{/if}
@@ -310,22 +307,9 @@
 		border-color: var(--warn);
 		color: var(--warn);
 	}
-	.paid {
-		display: flex;
-		gap: 0.5rem;
-	}
-	.paid input {
-		margin-top: 0;
-		width: 6.5rem;
-	}
 	.inline {
 		display: inline;
 		margin: 0;
-	}
-	.hint {
-		flex-basis: 100%;
-		margin: 0;
-		font-size: 0.85rem;
 	}
 	details {
 		margin-top: 0.75rem;

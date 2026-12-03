@@ -79,6 +79,21 @@
 	<button>Person einladen</button>
 </form>
 
+<h2>Neu starten</h2>
+<form method="post" action="?/reset" class="card danger" use:enhance>
+	{#if form?.resetMessage}<p class="muted">{form.resetMessage}</p>{/if}
+	<p class="muted">
+		Löscht für {data.event.year} alle Wünsche, Ideen, Stimmen, Kommentare, Käufe und Beschlüsse,
+		z. B. nach einer Testrunde. Personen, Logins, Stichtage und Budget bleiben. Vorher wird
+		automatisch ein Backup angelegt.
+	</p>
+	<label class="check">
+		<input type="checkbox" name="confirm" required />
+		Ja, alles löschen und neu starten
+	</label>
+	<button class="secondary">Runde neu starten</button>
+</form>
+
 <h2>Nächstes Jahr</h2>
 <form method="post" action="?/newYear" class="card" use:enhance>
 	<p class="muted">
@@ -138,5 +153,8 @@
 	.check input {
 		width: auto;
 		margin: 0.2rem 0 0;
+	}
+	.danger {
+		border-color: var(--warn);
 	}
 </style>

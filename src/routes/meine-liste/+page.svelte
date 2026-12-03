@@ -13,22 +13,18 @@
 
 <h1>Meine Wunschliste</h1>
 
-{#if data.open}
-	<p class="muted">
-		Bis zum <strong>{formatDate(data.event.wishlist_deadline)}</strong> kannst du deine Liste
-		bearbeiten. Die anderen suchen sich daraus gemeinsam Geschenke für ca.
-		{formatEuro(data.event.budget_cents)} aus. Mehr Auswahl hilft ihnen dabei.
-	</p>
-{:else}
-	<p class="error">
-		Der Stichtag ({formatDate(data.event.wishlist_deadline)}) ist vorbei, deine Liste ist jetzt
-		gesperrt. Wenn etwas Wichtiges fehlt, sag dem Admin Bescheid.
-	</p>
-{/if}
+<p class="muted">
+	Trag deine Wünsche bis zum <strong>{formatDate(data.event.wishlist_deadline)}</strong> ein. Die
+	anderen suchen sich daraus gemeinsam Geschenke für ca. {formatEuro(data.event.budget_cents)} aus.
+	Mehr Auswahl hilft ihnen dabei.
+	{#if !data.deletable}
+		Der Stichtag ist vorbei: Du kannst noch Wünsche ergänzen und ändern, aber nichts mehr löschen.
+	{/if}
+</p>
 
 <p class="muted">
 	{data.wishes.length} Wünsche · zusammen {formatEuro(total)}
-	{#if data.open && total < data.event.budget_cents}
+	{#if total < data.event.budget_cents}
 		<span class="badge warn">noch unter {formatEuro(data.event.budget_cents)}</span>
 	{/if}
 </p>
@@ -64,15 +60,15 @@
 					</div>
 					{#if wish.note}<p class="note">{wish.note}</p>{/if}
 				</div>
-				{#if data.open}
-					<div class="actions">
-						<button class="secondary" onclick={() => (editing = wish.id)}>Bearbeiten</button>
+				<div class="actions">
+					<button class="secondary" onclick={() => (editing = wish.id)}>Bearbeiten</button>
+					{#if data.deletable}
 						<form method="post" action="?/delete" use:enhance>
 							<input type="hidden" name="id" value={wish.id} />
 							<button class="link">Löschen</button>
 						</form>
-					</div>
-				{/if}
+					{/if}
+				</div>
 			</div>
 		{/if}
 	</div>
@@ -80,14 +76,12 @@
 	<p class="card muted">Noch keine Wünsche eingetragen.</p>
 {/each}
 
-{#if data.open}
-	<h2>Neuer Wunsch</h2>
-	<form method="post" action="?/add" class="card" use:enhance>
-		{#if form?.message && !form.id}<p class="error">{form.message}</p>{/if}
-		<WishFields />
-		<button>Hinzufügen</button>
-	</form>
-{/if}
+<h2>Neuer Wunsch</h2>
+<form method="post" action="?/add" class="card" use:enhance>
+	{#if form?.message && !form.id}<p class="error">{form.message}</p>{/if}
+	<WishFields />
+	<button>Hinzufügen</button>
+</form>
 
 <p class="muted">🤫 Du siehst hier nie, was die anderen auswählen oder kommentieren.</p>
 

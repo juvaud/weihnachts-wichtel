@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-const path = process.env.DATABASE_PATH ?? 'data/wichtel.db';
+export const path = process.env.DATABASE_PATH ?? 'data/wichtel.db';
 mkdirSync(dirname(path), { recursive: true });
 
 export const db = new Database(path);

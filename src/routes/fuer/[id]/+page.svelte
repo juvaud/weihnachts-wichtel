@@ -38,6 +38,12 @@
 	});
 	const countNew = (comments: { author_id: number; created_at: number }[]) =>
 		comments.filter((c) => c.author_id !== viewerId && c.created_at > since).length;
+	// Open/closed state of the comment sections, owned here so a refresh never collapses them.
+	// Sections with new comments start open.
+	let openComments = $state<Record<number, boolean>>({});
+	const commentsOpen = (wish: { id: number; comments: { author_id: number; created_at: number }[] }) =>
+		openComments[wish.id] ?? countNew(wish.comments) > 0;
+
 	const newTotal = $derived(
 		countNew(data.generalComments) + data.wishes.reduce((n, w) => n + countNew(w.comments), 0)
 	);
@@ -130,7 +136,7 @@
 						name="price"
 						inputmode="decimal"
 						placeholder={euroInput(wish.price_cents) || 'z. B. 24,99'}
-						value={euroInput(wish.agreed_price_cents)}
+						defaultValue={euroInput(wish.agreed_price_cents)}
 						aria-label="Vereinbarter Preis in Euro"
 					/>
 					<button class="secondary">Speichern</button>
@@ -166,7 +172,9 @@
 			</div>
 		{/if}
 
-		<details open={newComments > 0}>
+		<details
+			bind:open={() => commentsOpen(wish), (open) => (openComments[wish.id] = open)}
+		>
 			<summary class="muted">
 				💬 {wish.comments.length} {wish.comments.length === 1 ? 'Kommentar' : 'Kommentare'}
 				{#if newComments}<span class="badge new">{newComments} neu</span>{/if}

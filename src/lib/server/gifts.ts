@@ -1,5 +1,4 @@
 import { error } from '@sveltejs/kit';
-import { formatEuro } from '../money';
 import { db } from './db';
 
 export type Event = {
@@ -8,6 +7,7 @@ export type Event = {
 	wishlist_deadline: string;
 	vote_deadline: string;
 	budget_cents: number;
+	settle_up: number;
 };
 
 export type Phase = 'wishes' | 'vote' | 'buy';
@@ -64,13 +64,13 @@ export function otherUsers(viewerId: number) {
 		.all(viewerId) as { id: number; name: string }[];
 }
 
-// --- Own wishlist: only the plain wish fields, never votes, selection or comments ---
+// --- Own wishlist: only the plain wish fields, never votes, selection, comments or the givers' ideas ---
 
 export function ownWishes(eventId: number, ownerId: number): Wish[] {
 	return db
 		.prepare(
 			`SELECT id, title, url, price_cents, priority, note FROM wishes
-			 WHERE event_id = ? AND owner_id = ? ORDER BY priority, id`
+			 WHERE event_id = ? AND owner_id = ? AND added_by IS NULL ORDER BY priority, id`
 		)
 		.all(eventId, ownerId) as Wish[];
 }
@@ -87,12 +87,14 @@ export function addWish(eventId: number, ownerId: number, wish: WishInput) {
 export function updateWish(eventId: number, ownerId: number, wishId: number, wish: WishInput) {
 	db.prepare(
 		`UPDATE wishes SET title = ?, url = ?, price_cents = ?, priority = ?, note = ?
-		 WHERE id = ? AND event_id = ? AND owner_id = ?`
+		 WHERE id = ? AND event_id = ? AND owner_id = ? AND added_by IS NULL`
 	).run(wish.title, wish.url, wish.price_cents, wish.priority, wish.note, wishId, eventId, ownerId);
 }
 
 export function deleteWish(eventId: number, ownerId: number, wishId: number) {
-	db.prepare('DELETE FROM wishes WHERE id = ? AND event_id = ? AND owner_id = ?').run(
+	db.prepare(
+		'DELETE FROM wishes WHERE id = ? AND event_id = ? AND owner_id = ? AND added_by IS NULL'
+	).run(
 		wishId,
 		eventId,
 		ownerId
@@ -107,9 +109,17 @@ function assertNotSelf(recipientId: number, viewerId: number) {
 
 function plannableWish(eventId: number, wishId: number, viewerId: number) {
 	const wish = db
-		.prepare('SELECT id, owner_id, selected, buyer_id FROM wishes WHERE id = ? AND event_id = ?')
+		.prepare(
+			'SELECT id, owner_id, selected, buyer_id, added_by FROM wishes WHERE id = ? AND event_id = ?'
+		)
 		.get(wishId, eventId) as
-		| { id: number; owner_id: number; selected: number; buyer_id: number | null }
+		| {
+				id: number;
+				owner_id: number;
+				selected: number;
+				buyer_id: number | null;
+				added_by: number | null;
+		  }
 		| undefined;
 	if (!wish) error(404, 'Wunsch nicht gefunden');
 	assertNotSelf(wish.owner_id, viewerId);
@@ -132,17 +142,19 @@ export function recipientView(eventId: number, recipientId: number, viewerId: nu
 
 	const wishes = db
 		.prepare(
-			`SELECT w.id, w.title, w.url, w.price_cents, w.agreed_price_cents, w.priority, w.note,
-			        w.selected, w.bought, w.buyer_id, b.name AS buyer
-			 FROM wishes w LEFT JOIN users b ON b.id = w.buyer_id
+			`SELECT w.id, w.title, w.url, w.price_cents, w.paid_cents, w.priority, w.note,
+			        w.selected, w.bought, w.buyer_id, b.name AS buyer, w.added_by, a.name AS added_by_name
+			 FROM wishes w LEFT JOIN users b ON b.id = w.buyer_id LEFT JOIN users a ON a.id = w.added_by
 			 WHERE w.event_id = ? AND w.owner_id = ?`
 		)
 		.all(eventId, recipientId) as (Wish & {
-		agreed_price_cents: number | null;
+		paid_cents: number | null;
 		selected: number;
 		bought: number;
 		buyer_id: number | null;
 		buyer: string | null;
+		added_by: number | null;
+		added_by_name: string | null;
 	})[];
 
 	const votes = db
@@ -170,7 +182,7 @@ export function recipientView(eventId: number, recipientId: number, viewerId: nu
 	const result = wishes
 		.map((w) => ({
 			...w,
-			price: w.agreed_price_cents ?? w.price_cents,
+			price: w.paid_cents ?? w.price_cents,
 			up: voters(w.id, 1),
 			down: voters(w.id, -1),
 			comments: comments.filter((c) => c.wish_id === w.id)
@@ -222,35 +234,13 @@ export function toggleVote(eventId: number, wishId: number, viewerId: number, va
 	}
 }
 
-/** Overrides the wishlist price for planning (null = back to the wishlist price) and notes it in the wish's comments. */
-export function setAgreedPrice(
-	eventId: number,
-	wishId: number,
-	viewerId: number,
-	cents: number | null
-) {
-	const wish = plannableWish(eventId, wishId, viewerId);
-	if (isFinalized(eventId, wish.owner_id)) error(409, 'Die Auswahl ist bereits beschlossen');
-	const { price_cents, agreed_price_cents } = db
-		.prepare('SELECT price_cents, agreed_price_cents FROM wishes WHERE id = ?')
-		.get(wishId) as { price_cents: number | null; agreed_price_cents: number | null };
-	const agreed = cents === price_cents ? null : cents;
-	if (agreed === agreed_price_cents) return;
-	db.prepare('UPDATE wishes SET agreed_price_cents = ? WHERE id = ?').run(agreed, wishId);
-	const body =
-		agreed === null
-			? `💶 Preis zurückgesetzt auf ${formatEuro(price_cents)} (laut Wunschliste)`
-			: `💶 Preis geändert auf ${formatEuro(agreed)} (Wunschliste: ${formatEuro(price_cents)})`;
-	addComment(eventId, wish.owner_id, wishId, viewerId, body);
-}
-
 export function toggleSelected(eventId: number, wishId: number, viewerId: number) {
 	const wish = plannableWish(eventId, wishId, viewerId);
 	if (isFinalized(eventId, wish.owner_id)) error(409, 'Die Auswahl ist bereits beschlossen');
 	if (wish.selected) {
-		db.prepare('UPDATE wishes SET selected = 0, buyer_id = NULL, bought = 0 WHERE id = ?').run(
-			wishId
-		);
+		db.prepare(
+			'UPDATE wishes SET selected = 0, buyer_id = NULL, bought = 0, paid_cents = NULL WHERE id = ?'
+		).run(wishId);
 	} else {
 		db.prepare('UPDATE wishes SET selected = 1 WHERE id = ?').run(wishId);
 	}
@@ -263,14 +253,43 @@ export function setBuyer(eventId: number, wishId: number, viewerId: number, clai
 		if (wish.buyer_id && wish.buyer_id !== viewerId) error(409, 'Jemand anderes kauft das schon');
 		db.prepare('UPDATE wishes SET buyer_id = ? WHERE id = ?').run(viewerId, wishId);
 	} else if (wish.buyer_id === viewerId) {
-		db.prepare('UPDATE wishes SET buyer_id = NULL, bought = 0 WHERE id = ?').run(wishId);
+		db.prepare('UPDATE wishes SET buyer_id = NULL, bought = 0, paid_cents = NULL WHERE id = ?').run(
+			wishId
+		);
 	}
 }
 
-export function toggleBought(eventId: number, wishId: number, viewerId: number) {
+/** Marks a purchase as done with the amount paid (or corrects it), or as not bought after all. */
+export function setBought(
+	eventId: number,
+	wishId: number,
+	viewerId: number,
+	bought: boolean,
+	paidCents: number | null
+) {
 	const wish = plannableWish(eventId, wishId, viewerId);
 	if (wish.buyer_id !== viewerId) error(403, 'Nur wer einkauft, kann das abhaken');
-	db.prepare('UPDATE wishes SET bought = 1 - bought WHERE id = ?').run(wishId);
+	db.prepare('UPDATE wishes SET bought = ?, paid_cents = ? WHERE id = ?').run(
+		bought ? 1 : 0,
+		bought ? paidCents : null,
+		wishId
+	);
+}
+
+/** A gift idea from the givers, e.g. a voucher to fill up the budget. Never shown to the recipient. */
+export function addIdea(eventId: number, recipientId: number, viewerId: number, idea: WishInput) {
+	assertNotSelf(recipientId, viewerId);
+	db.prepare(
+		`INSERT INTO wishes (event_id, owner_id, added_by, title, url, price_cents, priority, note)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+	).run(eventId, recipientId, viewerId, idea.title, idea.url, idea.price_cents, idea.priority, idea.note);
+}
+
+export function deleteIdea(eventId: number, wishId: number, viewerId: number) {
+	const wish = plannableWish(eventId, wishId, viewerId);
+	if (!wish.added_by) error(403, 'Wünsche von der Liste können nur von der Person selbst gelöscht werden');
+	if (wish.selected) error(409, 'Ausgewählte Ideen erst abwählen');
+	db.prepare('DELETE FROM wishes WHERE id = ?').run(wishId);
 }
 
 export function addComment(
@@ -308,7 +327,7 @@ export function overview(eventId: number, viewerId: number) {
 		.prepare(
 			`SELECT u.id, u.name,
 			   (SELECT COUNT(*) FROM wishes w WHERE w.event_id = @event AND w.owner_id = u.id) AS wish_count,
-			   (SELECT COALESCE(SUM(COALESCE(agreed_price_cents, price_cents)), 0) FROM wishes w
+			   (SELECT COALESCE(SUM(COALESCE(paid_cents, price_cents)), 0) FROM wishes w
 			      WHERE w.event_id = @event AND w.owner_id = u.id AND w.selected) AS selected_cents,
 			   (SELECT COUNT(*) FROM votes v JOIN wishes w ON w.id = v.wish_id
 			      WHERE w.event_id = @event AND w.owner_id = u.id AND v.voter_id = @viewer) AS my_votes,
@@ -342,7 +361,7 @@ export function overview(eventId: number, viewerId: number) {
 export function myPurchases(eventId: number, viewerId: number) {
 	return db
 		.prepare(
-			`SELECT w.id, w.title, w.url, COALESCE(w.agreed_price_cents, w.price_cents) AS price_cents,
+			`SELECT w.id, w.title, w.url, COALESCE(w.paid_cents, w.price_cents) AS price_cents,
 			        w.bought, u.id AS recipient_id, u.name AS recipient
 			 FROM wishes w JOIN users u ON u.id = w.owner_id
 			 WHERE w.event_id = ? AND w.buyer_id = ? AND w.owner_id != ? ORDER BY u.name`
@@ -357,3 +376,79 @@ export function myPurchases(eventId: number, viewerId: number) {
 		recipient: string;
 	}[];
 }
+
+// --- Settlement: every purchase is shared equally by everyone except its recipient ---
+
+export type Transfer = { from: string; fromId: number; to: string; toId: number; cents: number };
+
+/**
+ * Balances and transfers for the viewer. Only transfers involving the viewer are returned:
+ * the full list would let a recipient work out what was spent on them.
+ */
+export function settlement(eventId: number, viewerId: number) {
+	const users = db.prepare('SELECT id, name FROM users ORDER BY id').all() as {
+		id: number;
+		name: string;
+	}[];
+	const purchases = db
+		.prepare(
+			`SELECT owner_id, buyer_id, paid_cents FROM wishes
+			 WHERE event_id = ? AND bought AND buyer_id IS NOT NULL AND paid_cents IS NOT NULL`
+		)
+		.all(eventId) as { owner_id: number; buyer_id: number; paid_cents: number }[];
+
+	const balance = new Map(users.map((u) => [u.id, 0]));
+	const add = (id: number, cents: number) => balance.set(id, (balance.get(id) ?? 0) + cents);
+	let paidByViewer = 0;
+	const viewerShares = new Map<number, number>();
+
+	for (const p of purchases) {
+		const givers = users.filter((u) => u.id !== p.owner_id);
+		add(p.buyer_id, p.paid_cents);
+		if (p.buyer_id === viewerId) paidByViewer += p.paid_cents;
+		// Split in whole cents; the leftover cents go to the first givers.
+		const base = Math.floor(p.paid_cents / givers.length);
+		const rest = p.paid_cents - base * givers.length;
+		givers.forEach((g, i) => {
+			const share = base + (i < rest ? 1 : 0);
+			add(g.id, -share);
+			if (g.id === viewerId) viewerShares.set(p.owner_id, (viewerShares.get(p.owner_id) ?? 0) + share);
+		});
+	}
+
+	// Greedy: the biggest debtor pays the biggest creditor until everything is settled.
+	const name = new Map(users.map((u) => [u.id, u.name]));
+	const debtors = [...balance].filter(([, c]) => c < 0).map(([id, c]) => ({ id, cents: -c }));
+	const creditors = [...balance].filter(([, c]) => c > 0).map(([id, c]) => ({ id, cents: c }));
+	debtors.sort((a, b) => b.cents - a.cents);
+	creditors.sort((a, b) => b.cents - a.cents);
+	const transfers: Transfer[] = [];
+	for (let d = 0, c = 0; d < debtors.length && c < creditors.length; ) {
+		const cents = Math.min(debtors[d].cents, creditors[c].cents);
+		const from = debtors[d].id;
+		const to = creditors[c].id;
+		transfers.push({ from: name.get(from)!, fromId: from, to: name.get(to)!, toId: to, cents });
+		debtors[d].cents -= cents;
+		creditors[c].cents -= cents;
+		if (debtors[d].cents === 0) d++;
+		if (creditors[c].cents === 0) c++;
+	}
+
+	const openPurchases = db
+		.prepare(
+			`SELECT COUNT(*) AS n FROM wishes
+			 WHERE event_id = ? AND selected AND NOT bought AND owner_id != ?`
+		)
+		.get(eventId, viewerId) as { n: number };
+
+	return {
+		paid: paidByViewer,
+		shares: users
+			.filter((u) => viewerShares.has(u.id))
+			.map((u) => ({ recipient: u.name, cents: viewerShares.get(u.id)! })),
+		balance: balance.get(viewerId) ?? 0,
+		transfers: transfers.filter((t) => t.fromId === viewerId || t.toId === viewerId),
+		openPurchases: openPurchases.n
+	};
+}
+

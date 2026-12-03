@@ -8,6 +8,7 @@
 	const links = $derived([
 		{ href: '/', label: 'Übersicht' },
 		{ href: '/meine-liste', label: 'Meine Liste' },
+		...(data.event.settle_up ? [{ href: '/abrechnung', label: 'Abrechnung' }] : []),
 		...(data.user?.is_admin ? [{ href: '/admin', label: 'Admin' }] : [])
 	]);
 </script>

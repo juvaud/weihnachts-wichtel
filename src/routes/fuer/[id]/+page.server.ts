@@ -1,17 +1,19 @@
 import { fail, redirect } from '@sveltejs/kit';
 import {
 	addComment,
+	addIdea,
 	currentEvent,
 	deleteComment,
+	deleteIdea,
 	markCommentsSeen,
 	recipientView,
-	setAgreedPrice,
+	setBought,
 	setBuyer,
 	setFinalized,
-	toggleBought,
 	toggleSelected,
 	toggleVote
 } from '#lib/server/gifts.js';
+import { parseWish } from '#lib/server/wish-form.js';
 import { parseEuro } from '#lib/money.js';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -37,15 +39,24 @@ export const actions: Actions = {
 	vote: action((event, viewer, form) =>
 		toggleVote(event, wishId(form), viewer, form.get('value') === '-1' ? -1 : 1)
 	),
-	price: action((event, viewer, form) => {
-		const cents = parseEuro(String(form.get('price') ?? ''));
-		if (Number.isNaN(cents)) return fail(400, { message: 'Preis bitte als Zahl, z. B. 24,99.' });
-		setAgreedPrice(event, wishId(form), viewer, cents);
-	}),
 	select: action((event, viewer, form) => toggleSelected(event, wishId(form), viewer)),
 	buy: action((event, viewer, form) => setBuyer(event, wishId(form), viewer, true)),
 	unbuy: action((event, viewer, form) => setBuyer(event, wishId(form), viewer, false)),
-	bought: action((event, viewer, form) => toggleBought(event, wishId(form), viewer)),
+	bought: action((event, viewer, form) => {
+		const paid = parseEuro(String(form.get('paid') ?? ''));
+		if (Number.isNaN(paid)) return fail(400, { message: 'Betrag bitte als Zahl, z. B. 24,99.' });
+		if (paid === null && currentEvent().settle_up) {
+			return fail(400, { message: 'Bitte gib an, was du insgesamt bezahlt hast.' });
+		}
+		setBought(event, wishId(form), viewer, true, paid);
+	}),
+	unbought: action((event, viewer, form) => setBought(event, wishId(form), viewer, false, null)),
+	idea: action((event, viewer, form, recipient) => {
+		const idea = parseWish(form);
+		if (typeof idea === 'string') return fail(400, { message: idea });
+		addIdea(event, recipient, viewer, idea);
+	}),
+	deleteIdea: action((event, viewer, form) => deleteIdea(event, wishId(form), viewer)),
 	finalize: action((event, viewer, form, recipient) =>
 		setFinalized(event, recipient, viewer, form.get('value') === '1')
 	),

@@ -48,18 +48,20 @@ export const actions: Actions = {
 		if (!budget) return fail(400, { eventMessage: 'Ungültiges Budget.' });
 
 		db.prepare(
-			'UPDATE events SET wishlist_deadline = ?, vote_deadline = ?, budget_cents = ? WHERE id = ?'
-		).run(wishlist, vote, budget, currentEvent().id);
+			`UPDATE events SET wishlist_deadline = ?, vote_deadline = ?, budget_cents = ?, settle_up = ?
+			 WHERE id = ?`
+		).run(wishlist, vote, budget, form.get('settle_up') ? 1 : 0, currentEvent().id);
 		return { eventMessage: 'Gespeichert ✓' };
 	},
 
 	newYear: ({ locals }) => {
 		requireAdmin(locals);
-		const { year, budget_cents } = currentEvent();
+		const { year, budget_cents, settle_up } = currentEvent();
 		const next = year + 1;
 		db.prepare(
-			'INSERT INTO events (year, wishlist_deadline, vote_deadline, budget_cents) VALUES (?, ?, ?, ?)'
-		).run(next, `${next}-12-10`, `${next}-12-18`, budget_cents);
+			`INSERT INTO events (year, wishlist_deadline, vote_deadline, budget_cents, settle_up)
+			 VALUES (?, ?, ?, ?, ?)`
+		).run(next, `${next}-12-10`, `${next}-12-18`, budget_cents, settle_up);
 		return { eventMessage: `Wichteln ${next} angelegt ✓` };
 	},
 

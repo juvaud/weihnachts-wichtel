@@ -1,34 +1,19 @@
 import { error, fail } from '@sveltejs/kit';
-import { parseEuro } from '#lib/money.js';
 import {
 	addWish,
 	currentEvent,
 	deleteWish,
 	ownWishes,
 	updateWish,
-	wishlistOpen,
-	type WishInput
+	wishlistOpen
 } from '#lib/server/gifts.js';
+import { parseWish } from '#lib/server/wish-form.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals }) => {
 	const event = currentEvent();
 	return { wishes: ownWishes(event.id, locals.user!.id), open: wishlistOpen(event) };
 };
-
-function parseWish(form: FormData): WishInput | string {
-	const title = String(form.get('title') ?? '').trim();
-	const url = String(form.get('url') ?? '').trim() || null;
-	const price_cents = parseEuro(String(form.get('price') ?? ''));
-	const priority = Number(form.get('priority'));
-	const note = String(form.get('note') ?? '').trim() || null;
-
-	if (!title) return 'Bitte gib dem Wunsch einen Titel.';
-	if (url && !/^https?:\/\//i.test(url)) return 'Der Link muss mit http:// oder https:// beginnen.';
-	if (Number.isNaN(price_cents)) return 'Den Preis bitte als Zahl angeben, z. B. 24,99.';
-	if (![1, 2, 3].includes(priority)) return 'Ungültige Priorität.';
-	return { title, url, price_cents, priority, note };
-}
 
 function editableEvent() {
 	const event = currentEvent();

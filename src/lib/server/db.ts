@@ -89,7 +89,20 @@ function addColumn(table: string, column: string, definition: string) {
 	}
 }
 
+function dropColumn(table: string, column: string) {
+	const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+	if (columns.some((c) => c.name === column)) {
+		db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+	}
+}
+
 /** +1 = thumbs up, -1 = thumbs down */
 addColumn('votes', 'value', 'INTEGER NOT NULL DEFAULT 1');
-/** Price the givers agreed on in the discussion; overrides the wishlist price for the budget */
-addColumn('wishes', 'agreed_price_cents', 'INTEGER');
+/** What the buyer actually paid; counts for the budget and the settlement */
+addColumn('wishes', 'paid_cents', 'INTEGER');
+/** Set for gift ideas the givers added themselves; the recipient never sees these */
+addColumn('wishes', 'added_by', 'INTEGER REFERENCES users(id) ON DELETE CASCADE');
+/** Whether the "who owes whom" settlement is shown */
+addColumn('events', 'settle_up', 'INTEGER NOT NULL DEFAULT 1');
+// Replaced by the paid price
+dropColumn('wishes', 'agreed_price_cents');

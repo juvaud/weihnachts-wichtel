@@ -24,6 +24,10 @@
 		<label>Abstimmen bis <input name="vote_deadline" type="date" value={data.event.vote_deadline} required /></label>
 		<label>Budget pro Person (€) <input name="budget" inputmode="decimal" value={euroInput(data.event.budget_cents)} required /></label>
 	</div>
+	<label class="check">
+		<input type="checkbox" name="settle_up" checked={!!data.event.settle_up} />
+		Abrechnung „Wer schuldet wem?“ – beim Kauf wird der bezahlte Betrag abgefragt
+	</label>
 	<button>Speichern</button>
 </form>
 
@@ -124,5 +128,15 @@
 	}
 	.copy input {
 		margin-top: 0;
+	}
+	.check {
+		display: flex;
+		gap: 0.5rem;
+		align-items: flex-start;
+		margin-bottom: 0.75rem;
+	}
+	.check input {
+		width: auto;
+		margin: 0.2rem 0 0;
 	}
 </style>

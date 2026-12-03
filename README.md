@@ -7,10 +7,14 @@ des Budgets (Standard 120 €) aus. Die beschenkte Person sieht nie, was für si
 ## Ablauf
 
 1. **Wünsche eintragen** bis zum Wunschlisten-Stichtag (danach ist die eigene Liste gesperrt)
-2. **Abstimmen & auswählen**: 👍 pro Wunsch, Wünsche auswählen (Summe gegenüber Budget),
-   Kommentare pro Wunsch und allgemein pro Person, Auswahl „beschließen“ (sperrt die Auswahl)
+2. **Abstimmen & auswählen**: 👍/👎 pro Wunsch, Wünsche auswählen (Summe gegenüber Budget),
+   Kommentare pro Wunsch und allgemein pro Person, Auswahl „beschließen“ (sperrt die Auswahl).
+   Die Schenkenden können eigene Ideen ergänzen (z. B. Gutscheine), die der Beschenkte nie sieht.
 3. **Einkaufen**: pro ausgewähltem Wunsch trägt sich eine Person als Käufer ein und hakt
-   „gekauft“ ab. Die eigene Einkaufsliste steht auf der Übersicht.
+   „gekauft“ mit dem bezahlten Betrag ab. Die eigene Einkaufsliste steht auf der Übersicht.
+4. **Abrechnung** (im Admin abschaltbar): jeder Einkauf wird gleichmäßig auf alle Schenkenden
+   der Person verteilt; jeder sieht, wem er was überweist. Überweisungen anderer bleiben
+   verborgen, damit niemand ausrechnen kann, was für ihn ausgegeben wurde.
 
 Alle Schenkenden dürfen auswählen und beschließen. Der Beschluss lässt sich wieder aufheben.
 

@@ -91,13 +91,26 @@
 		<div class="head">
 			<div>
 				<strong>{wish.title}</strong>
-				<span class="muted" title="Priorität">{priorityStars(wish.priority)}</span>
+				{#if wish.added_by}
+					<span class="badge" title="{data.recipient.name} sieht diese Idee nicht">
+						💡 Idee von {wish.added_by === viewerId ? 'dir' : wish.added_by_name}
+					</span>
+				{:else}
+					<span class="muted" title="Priorität">{priorityStars(wish.priority)}</span>
+				{/if}
 				<div class="muted">
 					{formatEuro(wish.price)}
-					{#if wish.agreed_price_cents !== null}
+					{#if wish.paid_cents !== null && wish.paid_cents !== wish.price_cents}
 						<s title="Preis laut Wunschliste">{formatEuro(wish.price_cents)}</s>
 					{/if}
 					{#if wish.url}· <a href={wish.url} target="_blank" rel="noopener noreferrer">Link</a>{/if}
+					{#if wish.added_by && !wish.selected}
+						·
+						<form method="post" action="?/deleteIdea" class="inline" use:enhance>
+							<input type="hidden" name="wish" value={wish.id} />
+							<button class="link muted">entfernen</button>
+						</form>
+					{/if}
 				</div>
 			</div>
 			<form method="post" action="?/select" use:enhance>
@@ -127,24 +140,6 @@
 			</span>
 		</div>
 
-		{#if !data.finalized}
-			<details class="price-edit">
-				<summary class="muted">💶 Preis anpassen</summary>
-				<form method="post" action="?/price" use:enhance>
-					<input type="hidden" name="wish" value={wish.id} />
-					<input
-						name="price"
-						inputmode="decimal"
-						placeholder={euroInput(wish.price_cents) || 'z. B. 24,99'}
-						defaultValue={euroInput(wish.agreed_price_cents)}
-						aria-label="Vereinbarter Preis in Euro"
-					/>
-					<button class="secondary">Speichern</button>
-				</form>
-				<p class="muted hint">Leer lassen = Preis aus der Wunschliste.</p>
-			</details>
-		{/if}
-
 		{#if wish.selected}
 			<div class="buyer">
 				{#if !wish.buyer_id}
@@ -155,15 +150,25 @@
 					</form>
 				{:else if wish.buyer_id === viewerId}
 					<span>🛒 <strong>Du</strong> kaufst das.</span>
-					<form method="post" action="?/bought" use:enhance>
+					{#if wish.bought}<span class="badge green">✓ gekauft</span>{/if}
+					<form method="post" action="?/bought" class="paid" use:enhance>
 						<input type="hidden" name="wish" value={wish.id} />
-						<button class:secondary={!wish.bought}>{wish.bought ? '✓ Gekauft' : 'Als gekauft markieren'}</button>
+						<input
+							name="paid"
+							inputmode="decimal"
+							defaultValue={euroInput(wish.paid_cents ?? wish.price_cents)}
+							placeholder="Betrag"
+							aria-label="Insgesamt bezahlt in Euro"
+							required={!!data.event.settle_up}
+						/>
+						<button class:secondary={!!wish.bought}>{wish.bought ? 'Betrag ändern' : '✓ Gekauft'}</button>
 					</form>
-					{#if !wish.bought}
-						<form method="post" action="?/unbuy" use:enhance>
-							<input type="hidden" name="wish" value={wish.id} />
-							<button class="link">doch nicht</button>
-						</form>
+					<form method="post" action={wish.bought ? '?/unbought' : '?/unbuy'} use:enhance>
+						<input type="hidden" name="wish" value={wish.id} />
+						<button class="link">{wish.bought ? 'doch nicht gekauft' : 'doch nicht'}</button>
+					</form>
+					{#if data.event.settle_up && !wish.bought}
+						<p class="muted hint">Gesamtpreis inkl. Versand – wird auf alle Schenkenden aufgeteilt.</p>
 					{/if}
 				{:else}
 					<span>🛒 {wish.buyer} kauft das.</span>
@@ -185,6 +190,24 @@
 {:else}
 	<p class="card muted">{data.recipient.name} hat noch keine Wünsche eingetragen.</p>
 {/each}
+
+<details class="card add-idea">
+	<summary>
+		<strong>➕ Eigene Idee hinzufügen</strong>
+		<span class="muted">z. B. einen Gutschein, um das Budget aufzufüllen</span>
+	</summary>
+	<form method="post" action="?/idea" use:enhance>
+		<input type="hidden" name="priority" value="2" />
+		<label>Was? <input name="title" required maxlength="200" placeholder="z. B. Gutschein Buchhandlung" /></label>
+		<div class="row">
+			<label>Preis (€) <input name="price" inputmode="decimal" placeholder="z. B. 25" /></label>
+			<label>Link (optional) <input name="url" type="url" placeholder="https://…" /></label>
+		</div>
+		<label>Notiz (optional) <textarea name="note" rows="2" maxlength="1000"></textarea></label>
+		<button>Hinzufügen</button>
+		<span class="muted">{data.recipient.name} sieht diese Idee nicht.</span>
+	</form>
+</details>
 
 <h2>Allgemeine Absprachen</h2>
 <div class="card">
@@ -287,17 +310,21 @@
 		border-color: var(--warn);
 		color: var(--warn);
 	}
-	.price-edit form {
+	.paid {
 		display: flex;
 		gap: 0.5rem;
+	}
+	.paid input {
+		margin-top: 0;
+		width: 6.5rem;
+	}
+	.inline {
+		display: inline;
 		margin: 0;
 	}
-	.price-edit input {
-		margin-top: 0;
-		max-width: 9rem;
-	}
 	.hint {
-		margin: 0.25rem 0 0;
+		flex-basis: 100%;
+		margin: 0;
 		font-size: 0.85rem;
 	}
 	details {
@@ -306,5 +333,27 @@
 	summary {
 		cursor: pointer;
 		margin-bottom: 0.4rem;
+	}
+	.add-idea summary {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0 0.5rem;
+		margin: 0;
+	}
+	.add-idea[open] summary {
+		margin-bottom: 0.75rem;
+	}
+	.add-idea form {
+		margin: 0;
+	}
+	.row {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 0.75rem;
+	}
+	@media (max-width: 480px) {
+		.row {
+			grid-template-columns: 1fr;
+		}
 	}
 </style>

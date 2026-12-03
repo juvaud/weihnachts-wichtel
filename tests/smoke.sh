@@ -82,24 +82,44 @@ get tom / >/dev/null; lacks "own comments never count as new" "💬 1 neu"
 
 check "julian cannot take over tom's purchase" "$(post julian "$PLAN?/buy" -d wish=$WISH)" "409"
 
-# --- Thumbs down, agreed price, newest comments first ---
+# --- Thumbs down, newest comments first ---
 vote_of() { sql "SELECT value FROM votes WHERE wish_id = $BOOK AND voter_id = (SELECT id FROM users WHERE name = 'Tom')"; }
 post tom "$PLAN?/vote" -d wish=$BOOK -d value=-1 >/dev/null; check "thumbs down" "$(vote_of)" "-1"
 post tom "$PLAN?/vote" -d wish=$BOOK -d value=1 >/dev/null; check "switch to thumbs up" "$(vote_of)" "1"
 post tom "$PLAN?/vote" -d wish=$BOOK -d value=1 >/dev/null; check "same thumb takes the vote back" "$(vote_of)" ""
 post tom "$PLAN?/vote" -d wish=$BOOK -d value=-1 >/dev/null
-check "bad agreed price rejected" "$(post tom "$PLAN?/price" -d wish=$WISH -d price=abc)" "400"
-check "anna cannot change her own prices" "$(post anna "$PLAN?/price" -d wish=$WISH -d price=1)" "403"
-post tom "$PLAN?/price" -d wish=$WISH -d price=70 >/dev/null
+post julian "$PLAN?/comment" -d wish=$WISH -d body=NEUERWUNSCHKOMMENTAR >/dev/null
 get julian "$PLAN" >/dev/null
 contains "thumbs down shown" "👎 1"
-contains "selection uses agreed price" "94,99"
-contains "price change noted as comment" "Preis geändert auf 70"
 before "newest general comment first" NOCHWAS ALLGEMEINGEHEIM
-before "newest wish comment first" "Preis geändert" GEHEIMKOMMENTAR
-get anna /meine-liste >/dev/null; lacks "anna never sees the agreed price" "Preis geändert"
-post tom "$PLAN?/price" -d wish=$WISH -d price= >/dev/null
-check "empty price resets to wishlist price" "$(sql "SELECT agreed_price_cents FROM wishes WHERE id = $WISH")" ""
+before "newest wish comment first" NEUERWUNSCHKOMMENTAR GEHEIMKOMMENTAR
+
+# --- Buying with the amount paid, settlement ---
+check "amount required when settling up" "$(post tom "$PLAN?/bought" -d wish=$WISH -d paid=)" "400"
+check "only the buyer marks as bought" "$(post julian "$PLAN?/bought" -d wish=$WISH -d paid=70)" "403"
+post tom "$PLAN?/bought" -d wish=$WISH -d paid=60 >/dev/null
+get julian "$PLAN" >/dev/null; contains "selection uses the paid amount" "84,99"
+# 60 € for Anna, shared by Julian and Tom: Julian owes Tom 30 €
+get julian /abrechnung >/dev/null
+contains "julian pays tom" "Du überweist <strong>Tom</strong>"
+contains "transfer amount" $'30\xc2\xa0€'
+contains "unbought selection noted" "ausgewähltes Geschenk ist"
+get tom /abrechnung >/dev/null; contains "tom gets paid by julian" "<strong>Julian</strong> überweist dir"
+get anna /abrechnung >/dev/null
+contains "anna is not involved" "alles ausgeglichen"
+lacks "anna sees no share for herself" "Geschenken für Anna"
+lacks "anna sees no transfers of others" "überweist dir"; lacks "anna pays nobody" "Du überweist"
+lacks "anna not told about her open gifts" "nicht gekauft"
+
+# --- Gift ideas from the givers ---
+post julian "$PLAN?/idea" -d title=GUTSCHEINIDEE -d price=15 -d priority=2 >/dev/null
+IDEA=$(sql "SELECT id FROM wishes WHERE title = 'GUTSCHEINIDEE'")
+get tom "$PLAN" >/dev/null; contains "givers see the idea" "GUTSCHEINIDEE"; contains "idea shows its author" "Idee von Julian"
+post anna "/meine-liste?/update" -d id=$IDEA -d title=HACK -d price=1 -d priority=2 >/dev/null
+post anna "/meine-liste?/delete" -d id=$IDEA >/dev/null
+check "anna cannot edit or delete the idea" "$(sql "SELECT title FROM wishes WHERE id = $IDEA")" "GUTSCHEINIDEE"
+check "anna cannot delete the idea from the planning page" "$(post anna "$PLAN?/deleteIdea" -d wish=$IDEA)" "403"
+check "list wishes cannot be deleted by givers" "$(post tom "$PLAN?/deleteIdea" -d wish=$BOOK)" "403"
 
 # --- Spoiler protection: Anna must never see planning data ---
 check "anna redirected from own planning page" "$(get anna "$PLAN")" "303 $B/meine-liste"
@@ -111,7 +131,10 @@ for page in / /__data.json /meine-liste /meine-liste/__data.json; do
 	lacks "no comment leak on $page" "GEHEIMKOMMENTAR"
 	lacks "no buyer leak on $page" "Tom kauft"
 	lacks "no new-marker leak on $page" "badge new"
+	lacks "no idea leak on $page" "GUTSCHEINIDEE"
 done
+post tom "$PLAN?/deleteIdea" -d wish=$IDEA >/dev/null
+check "givers can remove ideas" "$(sql "SELECT COUNT(*) FROM wishes WHERE id = $IDEA")" "0"
 get anna / >/dev/null; lacks "anna not listed on own dashboard" "href=\"$PLAN\""
 
 # --- Permissions ---
@@ -123,6 +146,13 @@ post julian "$PLAN?/finalize" -d value=1 >/dev/null
 check "selection locked after finalize" "$(post julian "$PLAN?/select" -d wish=$BOOK)" "409"
 sql "UPDATE events SET wishlist_deadline = '2000-01-01', vote_deadline = '2000-01-02'"
 check "wishlist locked after deadline" "$(post anna "/meine-liste?/add" -d title=Spät -d price=1 -d priority=2)" "409"
+
+# --- Settlement switched off ---
+check "admin switches settlement off" "$(post julian "/admin?/event" -d wishlist_deadline=2000-01-01 -d vote_deadline=2000-01-02 -d budget=120)" "200"
+check "settlement page gone" "$(get julian /abrechnung)" "404 "
+post tom "$PLAN?/unbought" -d wish=$WISH >/dev/null
+check "amount optional without settlement" "$(post tom "$PLAN?/bought" -d wish=$WISH -d paid=)" "200"
+check "bought without amount" "$(sql "SELECT bought || '/' || COALESCE(paid_cents, '-') FROM wishes WHERE id = $WISH")" "1/-"
 
 check "logout" "$(post tom /logout -d x=1)" "303"
 check "logged out user redirected" "$(get tom /)" "303 $B/login"

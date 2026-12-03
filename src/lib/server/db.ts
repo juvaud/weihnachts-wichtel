@@ -80,3 +80,16 @@ db.exec(`
 		PRIMARY KEY (event_id, recipient_id)
 	);
 `);
+
+// Columns added after the first release; CREATE TABLE IF NOT EXISTS leaves old databases alone.
+function addColumn(table: string, column: string, definition: string) {
+	const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+	if (!columns.some((c) => c.name === column)) {
+		db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+	}
+}
+
+/** +1 = thumbs up, -1 = thumbs down */
+addColumn('votes', 'value', 'INTEGER NOT NULL DEFAULT 1');
+/** Price the givers agreed on in the discussion; overrides the wishlist price for the budget */
+addColumn('wishes', 'agreed_price_cents', 'INTEGER');

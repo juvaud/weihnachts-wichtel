@@ -1,11 +1,26 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { enhance } from '$app/forms';
+	import { invalidate } from '$app/navigation';
 	import Comments from '#lib/Comments.svelte';
 	import { priorityStars } from '#lib/date.js';
-	import { formatEuro } from '#lib/money.js';
+	import { euroInput, formatEuro } from '#lib/money.js';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
+
+	// Pick up comments and votes from the others without a manual reload.
+	onMount(() => {
+		const refresh = () => {
+			if (!document.hidden) invalidate('app:plan');
+		};
+		const timer = setInterval(refresh, 10_000);
+		document.addEventListener('visibilitychange', refresh);
+		return () => {
+			clearInterval(timer);
+			document.removeEventListener('visibilitychange', refresh);
+		};
+	});
 
 	const viewerId = $derived(data.user!.id);
 	const budget = $derived(data.event.budget_cents);
@@ -60,8 +75,11 @@
 		{/if}
 </form>
 
+{#if form && 'message' in form}<p class="error">{form.message}</p>{/if}
+
 {#each data.wishes as wish (wish.id)}
-	{@const voted = wish.voters.some((v) => v.id === viewerId)}
+	{@const up = wish.up.some((v) => v.id === viewerId)}
+	{@const down = wish.down.some((v) => v.id === viewerId)}
 	{@const newComments = countNew(wish.comments)}
 	<article class="card" class:selected={wish.selected}>
 		<div class="head">
@@ -69,7 +87,10 @@
 				<strong>{wish.title}</strong>
 				<span class="muted" title="Priorität">{priorityStars(wish.priority)}</span>
 				<div class="muted">
-					{formatEuro(wish.price_cents)}
+					{formatEuro(wish.price)}
+					{#if wish.agreed_price_cents !== null}
+						<s title="Preis laut Wunschliste">{formatEuro(wish.price_cents)}</s>
+					{/if}
 					{#if wish.url}· <a href={wish.url} target="_blank" rel="noopener noreferrer">Link</a>{/if}
 				</div>
 			</div>
@@ -86,10 +107,37 @@
 		<div class="votes">
 			<form method="post" action="?/vote" use:enhance>
 				<input type="hidden" name="wish" value={wish.id} />
-				<button class="vote" class:active={voted} aria-pressed={voted}>👍 {wish.voters.length}</button>
+				<button name="value" value="1" class="vote" class:active={up} aria-pressed={up}>
+					👍 {wish.up.length}
+				</button>
+				<button name="value" value="-1" class="vote down" class:active={down} aria-pressed={down}>
+					👎 {wish.down.length}
+				</button>
 			</form>
-			<span class="muted">{wish.voters.map((v) => v.name).join(', ')}</span>
+			<span class="muted">
+				{#if wish.up.length}👍 {wish.up.map((v) => v.name).join(', ')}{/if}
+				{#if wish.up.length && wish.down.length}·{/if}
+				{#if wish.down.length}👎 {wish.down.map((v) => v.name).join(', ')}{/if}
+			</span>
 		</div>
+
+		{#if !data.finalized}
+			<details class="price-edit">
+				<summary class="muted">💶 Preis anpassen</summary>
+				<form method="post" action="?/price" use:enhance>
+					<input type="hidden" name="wish" value={wish.id} />
+					<input
+						name="price"
+						inputmode="decimal"
+						placeholder={euroInput(wish.price_cents) || 'z. B. 24,99'}
+						value={euroInput(wish.agreed_price_cents)}
+						aria-label="Vereinbarter Preis in Euro"
+					/>
+					<button class="secondary">Speichern</button>
+				</form>
+				<p class="muted hint">Leer lassen = Preis aus der Wunschliste.</p>
+			</details>
+		{/if}
 
 		{#if wish.selected}
 			<div class="buyer">
@@ -199,6 +247,10 @@
 	.buyer form {
 		margin: 0;
 	}
+	.votes form {
+		display: flex;
+		gap: 0.4rem;
+	}
 	.note {
 		margin: 0.5rem 0 0;
 		white-space: pre-line;
@@ -221,6 +273,24 @@
 		background: var(--green-bg);
 		border-color: var(--green);
 		color: var(--green);
+	}
+	.vote.down.active {
+		background: var(--warn-bg);
+		border-color: var(--warn);
+		color: var(--warn);
+	}
+	.price-edit form {
+		display: flex;
+		gap: 0.5rem;
+		margin: 0;
+	}
+	.price-edit input {
+		margin-top: 0;
+		max-width: 9rem;
+	}
+	.hint {
+		margin: 0.25rem 0 0;
+		font-size: 0.85rem;
 	}
 	details {
 		margin-top: 0.75rem;

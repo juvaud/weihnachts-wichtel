@@ -27,6 +27,8 @@ fail() { echo "FAIL $1"; FAILED=1; }
 check() { [ "$2" = "$3" ] && pass "$1" || fail "$1 (got '$2', want '$3')"; }
 contains() { grep -q -- "$2" "$D/last.html" && pass "$1" || fail "$1 (missing '$2')"; }
 lacks() { grep -q -- "$2" "$D/last.html" && fail "$1 (found '$2')" || pass "$1"; }
+offset() { grep -ob -- "$1" "$D/last.html" | head -1 | cut -d: -f1; }
+before() { local a b; a=$(offset "$2"); b=$(offset "$3"); [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ] && pass "$1" || fail "$1 ('$2' not before '$3')"; }
 
 # --- Setup, invites, login ---
 check "redirect to setup" "$(get anon /)" "303 $B/einrichtung"
@@ -79,6 +81,25 @@ get julian / >/dev/null; contains "dashboard: new comment after visit" "💬 1 n
 get tom / >/dev/null; lacks "own comments never count as new" "💬 1 neu"
 
 check "julian cannot take over tom's purchase" "$(post julian "$PLAN?/buy" -d wish=$WISH)" "409"
+
+# --- Thumbs down, agreed price, newest comments first ---
+vote_of() { sql "SELECT value FROM votes WHERE wish_id = $BOOK AND voter_id = (SELECT id FROM users WHERE name = 'Tom')"; }
+post tom "$PLAN?/vote" -d wish=$BOOK -d value=-1 >/dev/null; check "thumbs down" "$(vote_of)" "-1"
+post tom "$PLAN?/vote" -d wish=$BOOK -d value=1 >/dev/null; check "switch to thumbs up" "$(vote_of)" "1"
+post tom "$PLAN?/vote" -d wish=$BOOK -d value=1 >/dev/null; check "same thumb takes the vote back" "$(vote_of)" ""
+post tom "$PLAN?/vote" -d wish=$BOOK -d value=-1 >/dev/null
+check "bad agreed price rejected" "$(post tom "$PLAN?/price" -d wish=$WISH -d price=abc)" "400"
+check "anna cannot change her own prices" "$(post anna "$PLAN?/price" -d wish=$WISH -d price=1)" "403"
+post tom "$PLAN?/price" -d wish=$WISH -d price=70 >/dev/null
+get julian "$PLAN" >/dev/null
+contains "thumbs down shown" "👎 1"
+contains "selection uses agreed price" "94,99"
+contains "price change noted as comment" "Preis geändert auf 70"
+before "newest general comment first" NOCHWAS ALLGEMEINGEHEIM
+before "newest wish comment first" "Preis geändert" GEHEIMKOMMENTAR
+get anna /meine-liste >/dev/null; lacks "anna never sees the agreed price" "Preis geändert"
+post tom "$PLAN?/price" -d wish=$WISH -d price= >/dev/null
+check "empty price resets to wishlist price" "$(sql "SELECT agreed_price_cents FROM wishes WHERE id = $WISH")" ""
 
 # --- Spoiler protection: Anna must never see planning data ---
 check "anna redirected from own planning page" "$(get anna "$PLAN")" "303 $B/meine-liste"

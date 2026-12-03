@@ -5,15 +5,18 @@ import {
 	deleteComment,
 	markCommentsSeen,
 	recipientView,
+	setAgreedPrice,
 	setBuyer,
 	setFinalized,
 	toggleBought,
 	toggleSelected,
 	toggleVote
 } from '#lib/server/gifts.js';
+import { parseEuro } from '#lib/money.js';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = ({ params, locals }) => {
+export const load: PageServerLoad = ({ params, locals, depends }) => {
+	depends('app:plan');
 	const recipientId = Number(params.id);
 	if (recipientId === locals.user!.id) redirect(303, '/meine-liste');
 	const eventId = currentEvent().id;
@@ -31,7 +34,14 @@ function action(fn: (eventId: number, viewerId: number, form: FormData, recipien
 const wishId = (form: FormData) => Number(form.get('wish'));
 
 export const actions: Actions = {
-	vote: action((event, viewer, form) => toggleVote(event, wishId(form), viewer)),
+	vote: action((event, viewer, form) =>
+		toggleVote(event, wishId(form), viewer, form.get('value') === '-1' ? -1 : 1)
+	),
+	price: action((event, viewer, form) => {
+		const cents = parseEuro(String(form.get('price') ?? ''));
+		if (Number.isNaN(cents)) return fail(400, { message: 'Preis bitte als Zahl, z. B. 24,99.' });
+		setAgreedPrice(event, wishId(form), viewer, cents);
+	}),
 	select: action((event, viewer, form) => toggleSelected(event, wishId(form), viewer)),
 	buy: action((event, viewer, form) => setBuyer(event, wishId(form), viewer, true)),
 	unbuy: action((event, viewer, form) => setBuyer(event, wishId(form), viewer, false)),

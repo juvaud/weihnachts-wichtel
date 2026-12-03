@@ -14,6 +14,12 @@
 	let { comments, wishId, viewerId, since, placeholder = 'Kommentar schreiben …' }: Props = $props();
 </script>
 
+<form method="post" action="?/comment" class="compose" use:enhance>
+	{#if wishId}<input type="hidden" name="wish" value={wishId} />{/if}
+	<textarea name="body" rows="1" {placeholder} required maxlength="2000"></textarea>
+	<button>Senden</button>
+</form>
+
 <ul>
 	{#each comments as comment (comment.id)}
 		{@const isNew = comment.author_id !== viewerId && comment.created_at > since}
@@ -34,17 +40,12 @@
 	{/each}
 </ul>
 
-<form method="post" action="?/comment" class="new" use:enhance>
-	{#if wishId}<input type="hidden" name="wish" value={wishId} />{/if}
-	<textarea name="body" rows="1" {placeholder} required maxlength="2000"></textarea>
-	<button>Senden</button>
-</form>
 
 <style>
 	ul {
 		list-style: none;
 		padding: 0;
-		margin: 0 0 0.5rem;
+		margin: 0.5rem 0 0;
 	}
 	li {
 		padding: 0.4rem 0;
@@ -68,12 +69,12 @@
 		margin: 0.15rem 0 0;
 		white-space: pre-line;
 	}
-	.new {
+	.compose {
 		display: flex;
 		gap: 0.5rem;
 		align-items: flex-start;
 	}
-	.new textarea {
+	.compose textarea {
 		margin-top: 0;
 		field-sizing: content;
 		min-height: 2.4rem;

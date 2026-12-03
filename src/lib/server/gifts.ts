@@ -1,4 +1,5 @@
 import { error } from '@sveltejs/kit';
+import { formatEuro } from '../money';
 import { db } from './db';
 
 export type Event = {
@@ -131,12 +132,13 @@ export function recipientView(eventId: number, recipientId: number, viewerId: nu
 
 	const wishes = db
 		.prepare(
-			`SELECT w.id, w.title, w.url, w.price_cents, w.priority, w.note, w.selected, w.bought,
-			        w.buyer_id, b.name AS buyer
+			`SELECT w.id, w.title, w.url, w.price_cents, w.agreed_price_cents, w.priority, w.note,
+			        w.selected, w.bought, w.buyer_id, b.name AS buyer
 			 FROM wishes w LEFT JOIN users b ON b.id = w.buyer_id
 			 WHERE w.event_id = ? AND w.owner_id = ?`
 		)
 		.all(eventId, recipientId) as (Wish & {
+		agreed_price_cents: number | null;
 		selected: number;
 		bought: number;
 		buyer_id: number | null;
@@ -145,30 +147,39 @@ export function recipientView(eventId: number, recipientId: number, viewerId: nu
 
 	const votes = db
 		.prepare(
-			`SELECT v.wish_id, u.id, u.name FROM votes v
+			`SELECT v.wish_id, v.value, u.id, u.name FROM votes v
 			 JOIN users u ON u.id = v.voter_id
 			 JOIN wishes w ON w.id = v.wish_id
 			 WHERE w.event_id = ? AND w.owner_id = ? ORDER BY u.name`
 		)
-		.all(eventId, recipientId) as { wish_id: number; id: number; name: string }[];
+		.all(eventId, recipientId) as { wish_id: number; value: number; id: number; name: string }[];
 
 	const comments = db
 		.prepare(
 			`SELECT c.id, c.wish_id, c.author_id, u.name AS author, c.body, c.created_at
 			 FROM comments c JOIN users u ON u.id = c.author_id
-			 WHERE c.event_id = ? AND c.recipient_id = ? ORDER BY c.created_at, c.id`
+			 WHERE c.event_id = ? AND c.recipient_id = ? ORDER BY c.created_at DESC, c.id DESC`
 		)
 		.all(eventId, recipientId) as Comment[];
+
+	const voters = (wishId: number, value: number) =>
+		votes
+			.filter((v) => v.wish_id === wishId && v.value === value)
+			.map(({ id, name }) => ({ id, name }));
 
 	const result = wishes
 		.map((w) => ({
 			...w,
-			voters: votes.filter((v) => v.wish_id === w.id).map(({ id, name }) => ({ id, name })),
+			price: w.agreed_price_cents ?? w.price_cents,
+			up: voters(w.id, 1),
+			down: voters(w.id, -1),
 			comments: comments.filter((c) => c.wish_id === w.id)
 		}))
 		.sort(
 			(a, b) =>
-				b.selected - a.selected || b.voters.length - a.voters.length || a.priority - b.priority
+				b.selected - a.selected ||
+				b.up.length - b.down.length - (a.up.length - a.down.length) ||
+				a.priority - b.priority
 		);
 
 	return {
@@ -177,7 +188,7 @@ export function recipientView(eventId: number, recipientId: number, viewerId: nu
 		generalComments: comments.filter((c) => c.wish_id === null),
 		selectedCents: result
 			.filter((w) => w.selected)
-			.reduce((sum, w) => sum + (w.price_cents ?? 0), 0),
+			.reduce((sum, w) => sum + (w.price ?? 0), 0),
 		finalized: isFinalized(eventId, recipientId)
 	};
 }
@@ -197,14 +208,40 @@ export function markCommentsSeen(eventId: number, recipientId: number, viewerId:
 	return row?.seen_at ?? 0;
 }
 
-export function toggleVote(eventId: number, wishId: number, viewerId: number) {
+/** Clicking the same thumb again takes the vote back; the other thumb switches it. */
+export function toggleVote(eventId: number, wishId: number, viewerId: number, value: 1 | -1) {
 	plannableWish(eventId, wishId, viewerId);
 	const removed = db
-		.prepare('DELETE FROM votes WHERE wish_id = ? AND voter_id = ?')
-		.run(wishId, viewerId);
+		.prepare('DELETE FROM votes WHERE wish_id = ? AND voter_id = ? AND value = ?')
+		.run(wishId, viewerId, value);
 	if (removed.changes === 0) {
-		db.prepare('INSERT INTO votes (wish_id, voter_id) VALUES (?, ?)').run(wishId, viewerId);
+		db.prepare(
+			`INSERT INTO votes (wish_id, voter_id, value) VALUES (?, ?, ?)
+			 ON CONFLICT (wish_id, voter_id) DO UPDATE SET value = excluded.value`
+		).run(wishId, viewerId, value);
 	}
+}
+
+/** Overrides the wishlist price for planning (null = back to the wishlist price) and notes it in the wish's comments. */
+export function setAgreedPrice(
+	eventId: number,
+	wishId: number,
+	viewerId: number,
+	cents: number | null
+) {
+	const wish = plannableWish(eventId, wishId, viewerId);
+	if (isFinalized(eventId, wish.owner_id)) error(409, 'Die Auswahl ist bereits beschlossen');
+	const { price_cents, agreed_price_cents } = db
+		.prepare('SELECT price_cents, agreed_price_cents FROM wishes WHERE id = ?')
+		.get(wishId) as { price_cents: number | null; agreed_price_cents: number | null };
+	const agreed = cents === price_cents ? null : cents;
+	if (agreed === agreed_price_cents) return;
+	db.prepare('UPDATE wishes SET agreed_price_cents = ? WHERE id = ?').run(agreed, wishId);
+	const body =
+		agreed === null
+			? `💶 Preis zurückgesetzt auf ${formatEuro(price_cents)} (laut Wunschliste)`
+			: `💶 Preis geändert auf ${formatEuro(agreed)} (Wunschliste: ${formatEuro(price_cents)})`;
+	addComment(eventId, wish.owner_id, wishId, viewerId, body);
 }
 
 export function toggleSelected(eventId: number, wishId: number, viewerId: number) {
@@ -271,7 +308,7 @@ export function overview(eventId: number, viewerId: number) {
 		.prepare(
 			`SELECT u.id, u.name,
 			   (SELECT COUNT(*) FROM wishes w WHERE w.event_id = @event AND w.owner_id = u.id) AS wish_count,
-			   (SELECT COALESCE(SUM(price_cents), 0) FROM wishes w
+			   (SELECT COALESCE(SUM(COALESCE(agreed_price_cents, price_cents)), 0) FROM wishes w
 			      WHERE w.event_id = @event AND w.owner_id = u.id AND w.selected) AS selected_cents,
 			   (SELECT COUNT(*) FROM votes v JOIN wishes w ON w.id = v.wish_id
 			      WHERE w.event_id = @event AND w.owner_id = u.id AND v.voter_id = @viewer) AS my_votes,
@@ -305,7 +342,8 @@ export function overview(eventId: number, viewerId: number) {
 export function myPurchases(eventId: number, viewerId: number) {
 	return db
 		.prepare(
-			`SELECT w.id, w.title, w.url, w.price_cents, w.bought, u.id AS recipient_id, u.name AS recipient
+			`SELECT w.id, w.title, w.url, COALESCE(w.agreed_price_cents, w.price_cents) AS price_cents,
+			        w.bought, u.id AS recipient_id, u.name AS recipient
 			 FROM wishes w JOIN users u ON u.id = w.owner_id
 			 WHERE w.event_id = ? AND w.buyer_id = ? AND w.owner_id != ? ORDER BY u.name`
 		)

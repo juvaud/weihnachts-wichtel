@@ -45,19 +45,36 @@
 <h2>Deine Rechnung</h2>
 <div class="card">
 	<ul class="lines">
-		<li><span>Du hast eingekauft für</span><span>{formatEuro(data.paid)}</span></li>
-		{#each data.shares as share (share.recipient)}
-			<li class="muted"><span>Dein Anteil an den Geschenken für {share.recipient}</span><span>− {formatEuro(share.cents)}</span></li>
-		{/each}
+		<li><span>Du hast ausgelegt</span><span>{formatEuro(data.paid)}</span></li>
+		<li>
+			<span>
+				Dein Anteil
+				<span class="muted small">(1/{data.givers} von allem, was für die anderen gekauft wurde)</span>
+			</span>
+			<span>− {formatEuro(shareTotal)}</span>
+		</li>
+		{#if data.shares.length}
+			<li class="breakdown">
+				<details>
+					<summary class="muted">aufgeschlüsselt nach Person</summary>
+					<ul>
+						{#each data.shares as share (share.recipient)}
+							<li class="muted"><span>für {share.recipient}</span><span>{formatEuro(share.cents)}</span></li>
+						{/each}
+					</ul>
+				</details>
+			</li>
+		{/if}
 		<li class="total">
-			<span>{data.balance >= 0 ? 'Du bekommst' : 'Du zahlst'}</span>
+			<span>
+				{data.balance > 0 ? 'Du bekommst' : data.balance < 0 ? 'Du zahlst' : 'Ausgeglichen'}
+			</span>
 			<span>{formatEuro(Math.abs(data.balance))}</span>
 		</li>
 	</ul>
 	{#if !data.shares.length && !data.paid}
-		<p class="muted">Es ist noch nichts als gekauft markiert.</p>
+		<p class="muted note">Es ist noch nichts als gekauft markiert.</p>
 	{/if}
-	<p class="muted small">Dein Anteil insgesamt: {formatEuro(shareTotal)}</p>
 </div>
 
 <p class="muted">🤫 Was für dich gekauft wurde, ist hier nicht zu sehen.</p>
@@ -87,8 +104,23 @@
 		font-weight: 600;
 	}
 	.small {
-		margin: 0.5rem 0 0;
 		font-size: 0.85rem;
+	}
+	.lines > li > span:last-child {
+		white-space: nowrap;
+	}
+	.breakdown {
+		display: block;
+		padding: 0 0 0.35rem;
+	}
+	.breakdown ul {
+		padding-left: 1rem;
+	}
+	.breakdown li {
+		padding: 0.15rem 0;
+	}
+	.note {
+		margin: 0.5rem 0 0;
 	}
 	.warn-note {
 		background: var(--warn-bg);

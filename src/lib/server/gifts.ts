@@ -454,6 +454,8 @@ export function settlement(eventId: number, viewerId: number) {
 		.get(eventId, viewerId) as { n: number };
 
 	return {
+		/** Every purchase is split between everyone except its recipient */
+		givers: users.length - 1,
 		paid: paidByViewer,
 		shares: users
 			.filter((u) => viewerShares.has(u.id))

@@ -106,6 +106,7 @@ get julian /abrechnung >/dev/null
 contains "julian pays tom" "Du überweist <strong>Tom</strong>"
 contains "transfer amount" $'30\xc2\xa0€'
 contains "unbought selection noted" "ausgewähltes Geschenk ist"
+contains "share explained as a fraction" "1/2 von allem"
 get tom /abrechnung >/dev/null; contains "tom gets paid by julian" "<strong>Julian</strong> überweist dir"
 get anna /abrechnung >/dev/null
 contains "anna is not involved" "alles ausgeglichen"

@@ -93,6 +93,10 @@ get julian "$PLAN" >/dev/null
 contains "thumbs down shown" "👎 1"
 before "newest general comment first" NOCHWAS ALLGEMEINGEHEIM
 before "newest wish comment first" NEUERWUNSCHKOMMENTAR GEHEIMKOMMENTAR
+post tom "$PLAN?/comment" --data-urlencode 'body=Gibt es hier: https://example.org/muehle?farbe=rot. <b>FETT</b>' >/dev/null
+get julian "$PLAN" >/dev/null
+contains "links in comments open in a new tab" '<a href="https://example.org/muehle?farbe=rot" target="_blank"'
+lacks "comment text is not rendered as HTML" "<b>FETT</b>"
 
 # --- Buying with the amount paid, settlement ---
 check "amount required when settling up" "$(post tom "$PLAN?/bought" -d wish=$WISH -d paid=)" "400"

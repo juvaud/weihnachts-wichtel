@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import Linkify from '#lib/Linkify.svelte';
 	import WishFields from '#lib/WishFields.svelte';
 	import { formatDate, priorityStars } from '#lib/date.js';
 	import { formatEuro } from '#lib/money.js';
@@ -58,7 +59,7 @@
 						{formatEuro(wish.price_cents)}
 						{#if wish.url}· <a href={wish.url} target="_blank" rel="noopener noreferrer">Link</a>{/if}
 					</div>
-					{#if wish.note}<p class="note">{wish.note}</p>{/if}
+					{#if wish.note}<p class="note"><Linkify text={wish.note} /></p>{/if}
 				</div>
 				<div class="actions">
 					<button class="secondary" onclick={() => (editing = wish.id)}>Bearbeiten</button>
@@ -103,6 +104,7 @@
 	.note {
 		margin: 0.4rem 0 0;
 		white-space: pre-line;
+		overflow-wrap: anywhere;
 	}
 	@media (max-width: 480px) {
 		.wish {

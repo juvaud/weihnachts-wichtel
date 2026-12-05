@@ -3,6 +3,7 @@
 	import { enhance } from '$app/forms';
 	import { invalidate } from '$app/navigation';
 	import Comments from '#lib/Comments.svelte';
+	import Linkify from '#lib/Linkify.svelte';
 	import PaidDialog from '#lib/PaidDialog.svelte';
 	import { priorityStars } from '#lib/date.js';
 	import { formatEuro } from '#lib/money.js';
@@ -122,7 +123,7 @@
 			</form>
 		</div>
 
-		{#if wish.note}<p class="note">{wish.note}</p>{/if}
+		{#if wish.note}<p class="note"><Linkify text={wish.note} /></p>{/if}
 
 		<div class="votes">
 			<form method="post" action="?/vote" use:enhance>
@@ -282,6 +283,7 @@
 	.note {
 		margin: 0.5rem 0 0;
 		white-space: pre-line;
+		overflow-wrap: anywhere;
 	}
 	.votes,
 	.buyer {

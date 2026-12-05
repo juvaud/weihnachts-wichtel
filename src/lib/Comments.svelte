@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import Linkify from '#lib/Linkify.svelte';
 	import { formatTimestamp } from '#lib/date.js';
 
 	type Props = {
@@ -35,7 +36,7 @@
 					</form>
 				{/if}
 			</div>
-			<p>{comment.body}</p>
+			<p><Linkify text={comment.body} /></p>
 		</li>
 	{/each}
 </ul>
@@ -68,6 +69,7 @@
 	p {
 		margin: 0.15rem 0 0;
 		white-space: pre-line;
+		overflow-wrap: anywhere;
 	}
 	.compose {
 		display: flex;

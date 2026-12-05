@@ -11,9 +11,26 @@ DB=$TMP/test.db
 D=$TMP/jars
 mkdir -p "$D"
 
-DATABASE_PATH=$DB PORT=$PORT ORIGIN=$B node build >"$TMP/server.log" 2>&1 &
+DATABASE_PATH=$DB PORT=$PORT ORIGIN=$B LINK_PREVIEW_ALLOW_PRIVATE=1 node build >"$TMP/server.log" 2>&1 &
 SERVER=$!
-trap 'kill $SERVER; rm -rf "$TMP"' EXIT
+# Sample shop pages for the link preview
+SHOP=$TMP/shop
+mkdir -p "$SHOP"
+cat >"$SHOP/shop.html" <<'HTML'
+<html><head><title>Shop</title><meta property="og:title" content="Nicht das">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Product","name":"Kaffeem&uuml;hle &quot;Deluxe&quot;",
+"offers":{"@type":"Offer","price":"89.90","priceCurrency":"EUR"}}]}</script></head><body></body></html>
+HTML
+cat >"$SHOP/amazon.html" <<'HTML'
+<html><head><title>Amazon.de: Lego Burg : Spielzeug</title></head><body>
+<span id="productTitle" class="a-size-large">   LEGO Burg
+ 10305   </span>
+<div id="corePriceDisplay_desktop_feature_div"><span class="a-price"><span class="a-offscreen">1.299,00&nbsp;€</span></span></div>
+</body></html>
+HTML
+python3 -m http.server 3124 --bind 127.0.0.1 --directory "$SHOP" >/dev/null 2>&1 &
+SHOPSERVER=$!
+trap 'kill $SERVER $SHOPSERVER; rm -rf "$TMP"' EXIT
 for _ in $(seq 50); do curl -s -o /dev/null "$B/login" && break; sleep 0.1; done
 
 FAILED=0
@@ -47,6 +64,11 @@ check "wrong password rejected" "$(post anon /login -d email=anna@example.org -d
 post anna "/meine-liste?/add" -d title=Kaffeemühle -d price=89 -d priority=1 -d url=https://example.org/muehle >/dev/null
 post anna "/meine-liste?/add" -d title=Buch -d price=24,99 -d priority=2 -d note="Taschenbuch bitte" >/dev/null
 get anna /meine-liste >/dev/null; contains "anna sees own wishes" "Kaffeemühle"
+preview() { c -b "$D/anna" --get --data-urlencode "url=$1" "$B/link-vorschau"; }
+check "preview from JSON-LD" "$(preview http://127.0.0.1:3124/shop.html)" '{"title":"Kaffeemühle \"Deluxe\"","price_cents":8990}'
+check "preview from amazon page" "$(preview http://127.0.0.1:3124/amazon.html)" '{"title":"LEGO Burg 10305","price_cents":129900}'
+check "preview of a dead link is empty" "$(preview http://127.0.0.1:3124/fehlt.html)" '{"title":null,"price_cents":null}'
+check "preview needs a login" "$(get anon "/link-vorschau?url=x")" "303 $B/login"
 check "bad price rejected" "$(post anna "/meine-liste?/add" -d title=X -d price=abc -d priority=2)" "400"
 
 ANNA_ID=$(sql "SELECT id FROM users WHERE name = 'Anna'")

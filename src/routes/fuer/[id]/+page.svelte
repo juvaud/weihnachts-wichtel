@@ -5,6 +5,7 @@
 	import Comments from '#lib/Comments.svelte';
 	import Linkify from '#lib/Linkify.svelte';
 	import PaidDialog from '#lib/PaidDialog.svelte';
+	import WishFields from '#lib/WishFields.svelte';
 	import { priorityStars } from '#lib/date.js';
 	import { formatEuro } from '#lib/money.js';
 	import type { PageProps } from './$types';
@@ -195,13 +196,7 @@
 		<span class="muted">z. B. einen Gutschein, um das Budget aufzufüllen</span>
 	</summary>
 	<form method="post" action="?/idea" use:enhance>
-		<input type="hidden" name="priority" value="2" />
-		<label>Was? <input name="title" required maxlength="200" placeholder="z. B. Gutschein Buchhandlung" /></label>
-		<div class="row">
-			<label>Preis (€) <input name="price" inputmode="decimal" placeholder="z. B. 25" /></label>
-			<label>Link (optional) <input name="url" type="url" placeholder="https://…" /></label>
-		</div>
-		<label>Notiz (optional) <textarea name="note" rows="2" maxlength="1000"></textarea></label>
+		<WishFields idea />
 		<button>Hinzufügen</button>
 		<span class="muted">{data.recipient.name} sieht diese Idee nicht.</span>
 	</form>
@@ -331,15 +326,5 @@
 	}
 	.add-idea form {
 		margin: 0;
-	}
-	.row {
-		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: 0.75rem;
-	}
-	@media (max-width: 480px) {
-		.row {
-			grid-template-columns: 1fr;
-		}
 	}
 </style>

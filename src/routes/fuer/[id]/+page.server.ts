@@ -11,8 +11,10 @@ import {
 	setBuyer,
 	setFinalized,
 	toggleSelected,
-	toggleVote
+	toggleVote,
+	updateIdea
 } from '#lib/server/gifts.js';
+import { parseImage } from '#lib/server/images.js';
 import { parseWish } from '#lib/server/wish-form.js';
 import { parseEuro } from '#lib/money.js';
 import type { Actions, PageServerLoad } from './$types';
@@ -51,10 +53,19 @@ export const actions: Actions = {
 		setBought(event, wishId(form), viewer, true, paid);
 	}),
 	unbought: action((event, viewer, form) => setBought(event, wishId(form), viewer, false, null)),
-	idea: action((event, viewer, form, recipient) => {
+	idea: action(async (event, viewer, form, recipient) => {
 		const idea = parseWish(form);
 		if (typeof idea === 'string') return fail(400, { message: idea });
-		addIdea(event, recipient, viewer, idea);
+		const image = await parseImage(form);
+		if (typeof image === 'string') return fail(400, { message: image });
+		addIdea(event, recipient, viewer, idea, image);
+	}),
+	updateIdea: action(async (event, viewer, form) => {
+		const idea = parseWish(form);
+		if (typeof idea === 'string') return fail(400, { message: idea, id: wishId(form) });
+		const image = await parseImage(form);
+		if (typeof image === 'string') return fail(400, { message: image, id: wishId(form) });
+		updateIdea(event, wishId(form), viewer, idea, image);
 	}),
 	deleteIdea: action((event, viewer, form) => deleteIdea(event, wishId(form), viewer)),
 	finalize: action((event, viewer, form, recipient) =>

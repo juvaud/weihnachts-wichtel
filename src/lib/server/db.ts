@@ -102,6 +102,8 @@ addColumn('votes', 'value', 'INTEGER NOT NULL DEFAULT 1');
 addColumn('wishes', 'paid_cents', 'INTEGER');
 /** Set for gift ideas the givers added themselves; the recipient never sees these */
 addColumn('wishes', 'added_by', 'INTEGER REFERENCES users(id) ON DELETE CASCADE');
+/** File name of an uploaded image (see images.ts) */
+addColumn('wishes', 'image', 'TEXT');
 /** Whether the "who owes whom" settlement is shown */
 addColumn('events', 'settle_up', 'INTEGER NOT NULL DEFAULT 1');
 // Replaced by the paid price

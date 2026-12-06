@@ -6,6 +6,7 @@
 	import Linkify from '#lib/Linkify.svelte';
 	import PaidDialog from '#lib/PaidDialog.svelte';
 	import WishFields from '#lib/WishFields.svelte';
+	import WishImage from '#lib/WishImage.svelte';
 	import { priorityStars } from '#lib/date.js';
 	import { formatEuro } from '#lib/money.js';
 	import type { PageProps } from './$types';
@@ -44,6 +45,7 @@
 	// Open/closed state of the comment sections, owned here so a refresh never collapses them.
 	// Sections with new comments start open.
 	let openComments = $state<Record<number, boolean>>({});
+	let editingIdea = $state<number | null>(null);
 	const commentsOpen = (wish: { id: number; comments: { author_id: number; created_at: number }[] }) =>
 		openComments[wish.id] ?? countNew(wish.comments) > 0;
 
@@ -84,7 +86,7 @@
 		{/if}
 </form>
 
-{#if form && 'message' in form}<p class="error">{form.message}</p>{/if}
+{#if form && 'message' in form && !('id' in form)}<p class="error">{form.message}</p>{/if}
 
 {#each data.wishes as wish (wish.id)}
 	{@const up = wish.up.some((v) => v.id === viewerId)}
@@ -107,6 +109,10 @@
 						<s title="Preis laut Wunschliste">{formatEuro(wish.price_cents)}</s>
 					{/if}
 					{#if wish.url}· <a href={wish.url} target="_blank" rel="noopener noreferrer">Link</a>{/if}
+					{#if wish.added_by === viewerId && editingIdea !== wish.id}
+						·
+						<button class="link muted" onclick={() => (editingIdea = wish.id)}>bearbeiten</button>
+					{/if}
 					{#if wish.added_by && !wish.selected}
 						·
 						<form method="post" action="?/deleteIdea" class="inline" use:enhance>
@@ -124,7 +130,30 @@
 			</form>
 		</div>
 
-		{#if wish.note}<p class="note"><Linkify text={wish.note} /></p>{/if}
+		{#if editingIdea === wish.id}
+			<form
+				method="post"
+				action="?/updateIdea"
+				enctype="multipart/form-data"
+				class="edit-idea"
+				use:enhance={() =>
+					async ({ result, update }) => {
+						await update({ reset: false });
+						if (result.type === 'success') editingIdea = null;
+					}}
+			>
+				{#if form && 'id' in form && 'message' in form && form.id === wish.id}<p class="error">{form.message}</p>{/if}
+				<input type="hidden" name="wish" value={wish.id} />
+				<WishFields idea {wish} />
+				<div class="edit-actions">
+					<button>Speichern</button>
+					<button type="button" class="secondary" onclick={() => (editingIdea = null)}>Abbrechen</button>
+				</div>
+			</form>
+		{:else}
+			{#if wish.note}<p class="note"><Linkify text={wish.note} /></p>{/if}
+			{#if wish.image}<WishImage image={wish.image} title={wish.title} />{/if}
+		{/if}
 
 		<div class="votes">
 			<form method="post" action="?/vote" use:enhance>
@@ -195,7 +224,7 @@
 		<strong>➕ Eigene Idee hinzufügen</strong>
 		<span class="muted">z. B. einen Gutschein, um das Budget aufzufüllen</span>
 	</summary>
-	<form method="post" action="?/idea" use:enhance>
+	<form method="post" action="?/idea" enctype="multipart/form-data" use:enhance>
 		<WishFields idea />
 		<button>Hinzufügen</button>
 		<span class="muted">{data.recipient.name} sieht diese Idee nicht.</span>
@@ -326,5 +355,12 @@
 	}
 	.add-idea form {
 		margin: 0;
+	}
+	.edit-idea {
+		margin: 0.75rem 0 0;
+	}
+	.edit-actions {
+		display: flex;
+		gap: 0.75rem;
 	}
 </style>

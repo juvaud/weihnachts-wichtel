@@ -63,6 +63,8 @@ SvelteKit Formular-Absendungen ab (CSRF-Schutz).
   (30 Tage). Täglich per root-Cronjob (`sudo crontab -e`):
   `0 3 * * * docker exec wichtel node scripts/backup.js`.
   Vom Server holen: `docker cp wichtel:/data/backups ./wichtel-backups`
+- **Bilder** zu Wünschen liegen in `/data/bilder/` (gleiches Volume, nicht im Datenbank-Backup).
+  Mitsichern: `docker cp wichtel:/data/bilder ./wichtel-bilder`
 - **Rollback:** In der Compose `:latest` durch einen älteren Stand ersetzen, z. B.
   `:sha-6f3a78a` (alle Tags unter *Packages* auf GitHub), dann *Deploy*.
 

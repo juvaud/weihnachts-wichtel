@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms';
 	import Linkify from '#lib/Linkify.svelte';
 	import WishFields from '#lib/WishFields.svelte';
+	import WishImage from '#lib/WishImage.svelte';
 	import { formatDate, priorityStars } from '#lib/date.js';
 	import { formatEuro } from '#lib/money.js';
 	import type { PageProps } from './$types';
@@ -36,6 +37,7 @@
 			<form
 				method="post"
 				action="?/update"
+				enctype="multipart/form-data"
 				use:enhance={() =>
 					async ({ result, update }) => {
 						await update({ reset: false });
@@ -60,6 +62,7 @@
 						{#if wish.url}· <a href={wish.url} target="_blank" rel="noopener noreferrer">Link</a>{/if}
 					</div>
 					{#if wish.note}<p class="note"><Linkify text={wish.note} /></p>{/if}
+					{#if wish.image}<WishImage image={wish.image} title={wish.title} />{/if}
 				</div>
 				<div class="actions">
 					<button class="secondary" onclick={() => (editing = wish.id)}>Bearbeiten</button>
@@ -78,7 +81,7 @@
 {/each}
 
 <h2>Neuer Wunsch</h2>
-<form method="post" action="?/add" class="card" use:enhance>
+<form method="post" action="?/add" enctype="multipart/form-data" class="card" use:enhance>
 	{#if form?.message && !form.id}<p class="error">{form.message}</p>{/if}
 	<WishFields />
 	<button>Hinzufügen</button>

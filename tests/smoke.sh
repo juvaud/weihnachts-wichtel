@@ -11,7 +11,7 @@ DB=$TMP/test.db
 D=$TMP/jars
 mkdir -p "$D"
 
-DATABASE_PATH=$DB PORT=$PORT ORIGIN=$B LINK_PREVIEW_ALLOW_PRIVATE=1 node build >"$TMP/server.log" 2>&1 &
+DATABASE_PATH=$DB PORT=$PORT ORIGIN=$B LINK_PREVIEW_ALLOW_PRIVATE=1 BODY_SIZE_LIMIT=8M node build >"$TMP/server.log" 2>&1 &
 SERVER=$!
 # Sample shop pages for the link preview
 SHOP=$TMP/shop
@@ -74,6 +74,22 @@ check "bad price rejected" "$(post anna "/meine-liste?/add" -d title=X -d price=
 ANNA_ID=$(sql "SELECT id FROM users WHERE name = 'Anna'")
 WISH=$(sql "SELECT id FROM wishes WHERE title = 'Kaffeemühle'")
 BOOK=$(sql "SELECT id FROM wishes WHERE title = 'Buch'")
+
+# --- Images ---
+echo iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg== | base64 -d >"$TMP/bild.png"
+post anna "/meine-liste?/add" -F title=Lampe -F price=30 -F priority=2 -F image=@"$TMP/bild.png" >/dev/null
+LAMP=$(sql "SELECT id FROM wishes WHERE title = 'Lampe'")
+IMG=$(sql "SELECT image FROM wishes WHERE id = $LAMP")
+[ -f "$TMP/bilder/$IMG" ] && pass "image stored" || fail "image stored ($IMG)"
+check "owner sees the image" "$(get anna /bild/$IMG)" "200 "
+check "givers see the image" "$(get tom /bild/$IMG)" "200 "
+check "image needs a login" "$(get anon /bild/$IMG)" "303 $B/login"
+check "non-images rejected" "$(post anna "/meine-liste?/add" -F title=X -F priority=2 -F image=@tests/smoke.sh)" "400"
+post anna "/meine-liste?/update" -F id=$LAMP -F title=Lampe -F priority=2 -F remove_image=on >/dev/null
+check "image removed" "$(sql "SELECT COALESCE(image, '-') FROM wishes WHERE id = $LAMP")" "-"
+[ ! -e "$TMP/bilder/$IMG" ] && pass "removed image file deleted" || fail "removed image file deleted"
+post anna "/meine-liste?/update" -F id=$LAMP -F title=Lampe -F priority=2 -F image=@"$TMP/bild.png" >/dev/null
+check "image added later" "$(sql "SELECT image IS NOT NULL FROM wishes WHERE id = $LAMP")" "1"
 PLAN=/fuer/$ANNA_ID
 
 # --- Planning ---
@@ -141,8 +157,15 @@ lacks "anna sees no transfers of others" "überweist dir"; lacks "anna pays nobo
 lacks "anna not told about her open gifts" "nicht gekauft"
 
 # --- Gift ideas from the givers ---
-post julian "$PLAN?/idea" -d title=GUTSCHEINIDEE -d price=15 -d priority=2 >/dev/null
+post julian "$PLAN?/idea" -F title=GUTSCHEINIDEE -F price=15 -F priority=2 -F image=@"$TMP/bild.png" >/dev/null
 IDEA=$(sql "SELECT id FROM wishes WHERE title = 'GUTSCHEINIDEE'")
+IDEAIMG=$(sql "SELECT image FROM wishes WHERE id = $IDEA")
+check "givers see the idea's image" "$(get tom /bild/$IDEAIMG)" "200 "
+check "recipient never sees the idea's image" "$(get anna /bild/$IDEAIMG)" "404 "
+check "only the author edits an idea" "$(post tom "$PLAN?/updateIdea" -d wish=$IDEA -d title=TOMSIDEE -d priority=2)" "403"
+check "ideas from the list cannot be edited by givers" "$(post julian "$PLAN?/updateIdea" -d wish=$BOOK -d title=X -d priority=2)" "403"
+post julian "$PLAN?/updateIdea" -d wish=$IDEA -d title=GUTSCHEINIDEE -d price=20 -d priority=2 >/dev/null
+check "author edits the idea, image stays" "$(sql "SELECT price_cents || '/' || (image = '$IDEAIMG') FROM wishes WHERE id = $IDEA")" "2000/1"
 post tom "$PLAN?/vote" -d wish=$IDEA -d value=1 >/dev/null
 get tom "$PLAN" >/dev/null; contains "givers see the idea" "GUTSCHEINIDEE"; contains "idea shows its author" "Idee von Julian"
 before "own wishes before ideas, even with more votes" Buch GUTSCHEINIDEE
@@ -163,9 +186,11 @@ for page in / /__data.json /meine-liste /meine-liste/__data.json; do
 	lacks "no buyer leak on $page" "Tom kauft"
 	lacks "no new-marker leak on $page" "badge new"
 	lacks "no idea leak on $page" "GUTSCHEINIDEE"
+	lacks "no idea image leak on $page" "$IDEAIMG"
 done
 post tom "$PLAN?/deleteIdea" -d wish=$IDEA >/dev/null
 check "givers can remove ideas" "$(sql "SELECT COUNT(*) FROM wishes WHERE id = $IDEA")" "0"
+[ ! -e "$TMP/bilder/$IDEAIMG" ] && pass "removed idea's image file deleted" || fail "removed idea's image file deleted"
 get anna / >/dev/null; lacks "anna not listed on own dashboard" "href=\"$PLAN\""
 
 # --- Permissions ---

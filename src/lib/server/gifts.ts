@@ -1,5 +1,6 @@
 import { error } from '@sveltejs/kit';
 import { db } from './db';
+import { deleteImage, saveImage, type ImageChange } from './images';
 
 export type Event = {
 	id: number;
@@ -19,6 +20,7 @@ export type Wish = {
 	price_cents: number | null;
 	priority: number;
 	note: string | null;
+	image: string | null;
 };
 
 export type Comment = {
@@ -70,39 +72,67 @@ export function otherUsers(viewerId: number) {
 export function ownWishes(eventId: number, ownerId: number): Wish[] {
 	return db
 		.prepare(
-			`SELECT id, title, url, price_cents, priority, note FROM wishes
+			`SELECT id, title, url, price_cents, priority, note, image FROM wishes
 			 WHERE event_id = ? AND owner_id = ? AND added_by IS NULL ORDER BY priority, id`
 		)
 		.all(eventId, ownerId) as Wish[];
 }
 
-export type WishInput = Omit<Wish, 'id'>;
+export type WishInput = Omit<Wish, 'id' | 'image'>;
 
-export function addWish(eventId: number, ownerId: number, wish: WishInput) {
-	db.prepare(
-		`INSERT INTO wishes (event_id, owner_id, title, url, price_cents, priority, note)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)`
-	).run(eventId, ownerId, wish.title, wish.url, wish.price_cents, wish.priority, wish.note);
+/** Stores, replaces or removes a wish's image. Call only after the wish itself was allowed to change. */
+function applyImage(wishId: number | bigint, change: ImageChange) {
+	if (!change) return;
+	const old = db.prepare('SELECT image FROM wishes WHERE id = ?').get(wishId) as { image: string | null };
+	const image = 'remove' in change ? null : saveImage(change);
+	db.prepare('UPDATE wishes SET image = ? WHERE id = ?').run(image, wishId);
+	deleteImage(old.image);
 }
 
-export function updateWish(eventId: number, ownerId: number, wishId: number, wish: WishInput) {
-	db.prepare(
-		`UPDATE wishes SET title = ?, url = ?, price_cents = ?, priority = ?, note = ?
-		 WHERE id = ? AND event_id = ? AND owner_id = ? AND added_by IS NULL`
-	).run(wish.title, wish.url, wish.price_cents, wish.priority, wish.note, wishId, eventId, ownerId);
+function deleteWishRow(wishId: number) {
+	const row = db.prepare('DELETE FROM wishes WHERE id = ? RETURNING image').get(wishId) as
+		| { image: string | null }
+		| undefined;
+	deleteImage(row?.image);
+}
+
+export function addWish(eventId: number, ownerId: number, wish: WishInput, image: ImageChange) {
+	const { lastInsertRowid } = db
+		.prepare(
+			`INSERT INTO wishes (event_id, owner_id, title, url, price_cents, priority, note)
+			 VALUES (?, ?, ?, ?, ?, ?, ?)`
+		)
+		.run(eventId, ownerId, wish.title, wish.url, wish.price_cents, wish.priority, wish.note);
+	applyImage(lastInsertRowid, image);
+}
+
+export function updateWish(
+	eventId: number,
+	ownerId: number,
+	wishId: number,
+	wish: WishInput,
+	image: ImageChange
+) {
+	const { changes } = db
+		.prepare(
+			`UPDATE wishes SET title = ?, url = ?, price_cents = ?, priority = ?, note = ?
+			 WHERE id = ? AND event_id = ? AND owner_id = ? AND added_by IS NULL`
+		)
+		.run(wish.title, wish.url, wish.price_cents, wish.priority, wish.note, wishId, eventId, ownerId);
+	if (changes) applyImage(wishId, image);
 }
 
 export function deleteWish(eventId: number, ownerId: number, wishId: number) {
-	db.prepare(
-		'DELETE FROM wishes WHERE id = ? AND event_id = ? AND owner_id = ? AND added_by IS NULL'
-	).run(
-		wishId,
-		eventId,
-		ownerId
-	);
+	const own = db
+		.prepare('SELECT 1 FROM wishes WHERE id = ? AND event_id = ? AND owner_id = ? AND added_by IS NULL')
+		.get(wishId, eventId, ownerId);
+	if (own) deleteWishRow(wishId);
 }
 
-/** Starts the current round over: wishes, ideas, votes, comments and decisions go; people and settings stay. */
+/**
+ * Starts the current round over: wishes, ideas, votes, comments and decisions go; people and settings stay.
+ * Image files stay on disk, so restoring the backup taken before the reset brings them back too.
+ */
 export function resetEvent(eventId: number) {
 	db.transaction(() => {
 		for (const table of ['comments', 'comment_reads', 'recipient_status', 'wishes']) {
@@ -152,7 +182,7 @@ export function recipientView(eventId: number, recipientId: number, viewerId: nu
 
 	const wishes = db
 		.prepare(
-			`SELECT w.id, w.title, w.url, w.price_cents, w.paid_cents, w.priority, w.note,
+			`SELECT w.id, w.title, w.url, w.price_cents, w.paid_cents, w.priority, w.note, w.image,
 			        w.selected, w.bought, w.buyer_id, b.name AS buyer, w.added_by, a.name AS added_by_name
 			 FROM wishes w LEFT JOIN users b ON b.id = w.buyer_id LEFT JOIN users a ON a.id = w.added_by
 			 WHERE w.event_id = ? AND w.owner_id = ?`
@@ -289,19 +319,56 @@ export function setBought(
 }
 
 /** A gift idea from the givers, e.g. a voucher to fill up the budget. Never shown to the recipient. */
-export function addIdea(eventId: number, recipientId: number, viewerId: number, idea: WishInput) {
+export function addIdea(
+	eventId: number,
+	recipientId: number,
+	viewerId: number,
+	idea: WishInput,
+	image: ImageChange
+) {
 	assertNotSelf(recipientId, viewerId);
-	db.prepare(
-		`INSERT INTO wishes (event_id, owner_id, added_by, title, url, price_cents, priority, note)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-	).run(eventId, recipientId, viewerId, idea.title, idea.url, idea.price_cents, idea.priority, idea.note);
+	const { lastInsertRowid } = db
+		.prepare(
+			`INSERT INTO wishes (event_id, owner_id, added_by, title, url, price_cents, priority, note)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+		)
+		.run(eventId, recipientId, viewerId, idea.title, idea.url, idea.price_cents, idea.priority, idea.note);
+	applyImage(lastInsertRowid, image);
+}
+
+/** Only whoever had the idea can change it; the priority stays as it is. */
+export function updateIdea(
+	eventId: number,
+	wishId: number,
+	viewerId: number,
+	idea: WishInput,
+	image: ImageChange
+) {
+	const wish = plannableWish(eventId, wishId, viewerId);
+	if (wish.added_by !== viewerId) error(403, 'Nur wer die Idee hatte, kann sie bearbeiten');
+	db.prepare('UPDATE wishes SET title = ?, url = ?, price_cents = ?, note = ? WHERE id = ?').run(
+		idea.title,
+		idea.url,
+		idea.price_cents,
+		idea.note,
+		wishId
+	);
+	applyImage(wishId, image);
 }
 
 export function deleteIdea(eventId: number, wishId: number, viewerId: number) {
 	const wish = plannableWish(eventId, wishId, viewerId);
 	if (!wish.added_by) error(403, 'Wünsche von der Liste können nur von der Person selbst gelöscht werden');
 	if (wish.selected) error(409, 'Ausgewählte Ideen erst abwählen');
-	db.prepare('DELETE FROM wishes WHERE id = ?').run(wishId);
+	deleteWishRow(wishId);
+}
+
+/** Who may see an image: the owner of the wish (never for ideas, that would spoil them) and all givers. */
+export function canSeeImage(name: string, viewerId: number): boolean {
+	const wish = db.prepare('SELECT owner_id, added_by FROM wishes WHERE image = ?').get(name) as
+		| { owner_id: number; added_by: number | null }
+		| undefined;
+	return !!wish && (wish.owner_id !== viewerId || wish.added_by === null);
 }
 
 export function addComment(

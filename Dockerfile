@@ -13,6 +13,8 @@ WORKDIR /app
 ENV NODE_ENV=production \
 	PORT=3000 \
 	DATABASE_PATH=/data/wichtel.db
+# Image uploads; the app itself accepts up to 6 MB per image
+ENV BODY_SIZE_LIMIT=8M
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules node_modules
 COPY --from=build /app/build build

@@ -64,6 +64,21 @@ check "wrong password rejected" "$(post anon /login -d email=anna@example.org -d
 post anna "/meine-liste?/add" -d title=Kaffeemühle -d price=89 -d priority=1 -d url=https://example.org/muehle >/dev/null
 post anna "/meine-liste?/add" -d title=Buch -d price=24,99 -d priority=2 -d note="Taschenbuch bitte" >/dev/null
 get anna /meine-liste >/dev/null; contains "anna sees own wishes" "Kaffeemühle"
+get julian / >/dev/null; lacks "list not done yet" "Liste fertig"
+post anna "/meine-liste?/done" -d value=1 >/dev/null
+sql "UPDATE wishes SET created_at = created_at - 20"
+sql "UPDATE recipient_status SET list_done_at = list_done_at - 10"
+post anna "/meine-liste?/add" -d title=Nachzügler -d price=5 -d priority=3 >/dev/null
+get julian / >/dev/null; contains "givers see wishes added after done" "+1 seit fertig"
+get julian "/fuer/$(sql "SELECT id FROM users WHERE name = 'Anna'")" >/dev/null; contains "late wish marked on planning page" "neu seit „fertig“"
+post anna "/meine-liste?/done" -d value=1 >/dev/null
+get julian / >/dev/null; lacks "marking done again clears the new count" "seit fertig"
+post anna "/meine-liste?/delete" -d id=$(sql "SELECT id FROM wishes WHERE title = 'Nachzügler'") >/dev/null
+get anna /meine-liste >/dev/null; contains "anna sees her list marked done" "Doch noch nicht fertig"
+get julian / >/dev/null; contains "givers see the list is done" "Liste fertig"
+post anna "/meine-liste?/done" -d value=0 >/dev/null
+get julian / >/dev/null; lacks "anna can take it back" "Liste fertig"
+post anna "/meine-liste?/done" -d value=1 >/dev/null
 preview() { c -b "$D/anna" --get --data-urlencode "url=$1" "$B/link-vorschau"; }
 check "preview from JSON-LD" "$(preview http://127.0.0.1:3124/shop.html)" '{"title":"Kaffeemühle \"Deluxe\"","price_cents":8990}'
 check "preview from amazon page" "$(preview http://127.0.0.1:3124/amazon.html)" '{"title":"LEGO Burg 10305","price_cents":129900}'

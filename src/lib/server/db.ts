@@ -106,5 +106,12 @@ addColumn('wishes', 'added_by', 'INTEGER REFERENCES users(id) ON DELETE CASCADE'
 addColumn('wishes', 'image', 'TEXT');
 /** Whether the "who owes whom" settlement is shown */
 addColumn('events', 'settle_up', 'INTEGER NOT NULL DEFAULT 1');
+/**
+ * When the recipient marked their wishlist as complete (NULL = not yet); wishes added later show up as new.
+ * Separate from `finalized`, which only givers see.
+ */
+addColumn('recipient_status', 'list_done_at', 'INTEGER');
 // Replaced by the paid price
 dropColumn('wishes', 'agreed_price_cents');
+// Replaced by list_done_at
+dropColumn('recipient_status', 'list_done');

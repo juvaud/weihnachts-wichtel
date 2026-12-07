@@ -40,7 +40,10 @@
 			<strong>{person.name}</strong>
 			{#if person.new_comments}<span class="badge new">💬 {person.new_comments} neu</span>{/if}
 			<div class="muted">
-				{person.wish_count} Wünsche · 💬 {person.comment_count}
+				{person.wish_count} Wünsche{#if person.list_done}
+					<span class="badge green">✓ Liste fertig</span>
+					{#if person.new_since_done}<span class="badge warn">+{person.new_since_done} seit fertig</span>{/if}
+				{/if} · 💬 {person.comment_count}
 				{#if person.my_votes === 0 && person.wish_count > 0}· <span class="badge warn">du hast noch nicht abgestimmt</span>{/if}
 			</div>
 		</div>

@@ -80,6 +80,17 @@
 	<p class="card muted">Noch keine Wünsche eingetragen.</p>
 {/each}
 
+<form method="post" action="?/done" class="card done" class:is-done={data.listDone} use:enhance>
+	<input type="hidden" name="value" value={data.listDone ? '0' : '1'} />
+	{#if data.listDone}
+		<span><span class="badge green">✓ fertig</span> Die anderen sehen, dass deine Liste vollständig ist. Was du jetzt noch ergänzt, wird ihnen als neu angezeigt.</span>
+		<button class="link">Doch noch nicht fertig</button>
+	{:else}
+		<span class="muted">Alles eingetragen? Dann gib den anderen Bescheid, dass sie loslegen können.</span>
+		<button disabled={data.wishes.length === 0}>Liste ist fertig</button>
+	{/if}
+</form>
+
 <h2>Neuer Wunsch</h2>
 <form method="post" action="?/add" enctype="multipart/form-data" class="card" use:enhance>
 	{#if form?.message && !form.id}<p class="error">{form.message}</p>{/if}
@@ -103,6 +114,16 @@
 	}
 	.actions form {
 		margin: 0;
+	}
+	.done {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: 1rem;
+		flex-wrap: wrap;
+	}
+	.done.is-done {
+		border-color: var(--green);
 	}
 	.note {
 		margin: 0.4rem 0 0;

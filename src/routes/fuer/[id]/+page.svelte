@@ -52,10 +52,24 @@
 	const newTotal = $derived(
 		countNew(data.generalComments) + data.wishes.reduce((n, w) => n + countNew(w.comments), 0)
 	);
+
+	const isNewSinceDone = (w: { added_by: number | null; created_at: number }) =>
+		data.listDoneAt !== null && w.added_by === null && w.created_at > data.listDoneAt;
+	const newSinceDone = $derived(data.wishes.filter(isNewSinceDone).length);
 </script>
 
 <p><a href="/">← Übersicht</a></p>
 <h1>Geschenke für {data.recipient.name}</h1>
+{#if data.listDoneAt !== null}
+	<p>
+		<span class="badge green">✓ Liste fertig</span> {data.recipient.name} hat alle Wünsche eingetragen.
+		{#if newSinceDone}
+			<span class="badge warn">{newSinceDone} {newSinceDone === 1 ? 'Wunsch' : 'Wünsche'} danach ergänzt</span>
+		{/if}
+	</p>
+{:else if data.wishes.some((w) => w.added_by === null)}
+	<p class="muted">{data.recipient.name} ergänzt die Wunschliste vielleicht noch.</p>
+{/if}
 {#if newTotal}
 	<p class="new-hint">
 		<span class="badge new">{newTotal} neu</span>
@@ -102,6 +116,7 @@
 					</span>
 				{:else}
 					<span class="muted" title="Priorität">{priorityStars(wish.priority)}</span>
+					{#if isNewSinceDone(wish)}<span class="badge warn">neu seit „fertig“</span>{/if}
 				{/if}
 				<div class="muted">
 					{formatEuro(wish.price)}

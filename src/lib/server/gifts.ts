@@ -78,6 +78,22 @@ export function ownWishes(eventId: number, ownerId: number): Wish[] {
 		.all(eventId, ownerId) as Wish[];
 }
 
+/** When the recipient marked their own wishlist as complete, or null. Safe to show to everyone. */
+export function listDoneAt(eventId: number, ownerId: number): number | null {
+	const row = db
+		.prepare('SELECT list_done_at FROM recipient_status WHERE event_id = ? AND recipient_id = ?')
+		.get(eventId, ownerId) as { list_done_at: number | null } | undefined;
+	return row?.list_done_at ?? null;
+}
+
+/** Marking it again moves the timestamp, so wishes added in between no longer count as new. */
+export function setListDone(eventId: number, ownerId: number, done: boolean) {
+	db.prepare(
+		`INSERT INTO recipient_status (event_id, recipient_id, list_done_at) VALUES (?, ?, ?)
+		 ON CONFLICT (event_id, recipient_id) DO UPDATE SET list_done_at = excluded.list_done_at`
+	).run(eventId, ownerId, done ? Math.floor(Date.now() / 1000) : null);
+}
+
 export type WishInput = Omit<Wish, 'id' | 'image'>;
 
 /** Stores, replaces or removes a wish's image. Call only after the wish itself was allowed to change. */
@@ -183,11 +199,12 @@ export function recipientView(eventId: number, recipientId: number, viewerId: nu
 	const wishes = db
 		.prepare(
 			`SELECT w.id, w.title, w.url, w.price_cents, w.paid_cents, w.priority, w.note, w.image,
-			        w.selected, w.bought, w.buyer_id, b.name AS buyer, w.added_by, a.name AS added_by_name
+			        w.created_at, w.selected, w.bought, w.buyer_id, b.name AS buyer, w.added_by, a.name AS added_by_name
 			 FROM wishes w LEFT JOIN users b ON b.id = w.buyer_id LEFT JOIN users a ON a.id = w.added_by
 			 WHERE w.event_id = ? AND w.owner_id = ?`
 		)
 		.all(eventId, recipientId) as (Wish & {
+		created_at: number;
 		paid_cents: number | null;
 		selected: number;
 		bought: number;
@@ -243,7 +260,8 @@ export function recipientView(eventId: number, recipientId: number, viewerId: nu
 		selectedCents: result
 			.filter((w) => w.selected)
 			.reduce((sum, w) => sum + (w.price ?? 0), 0),
-		finalized: isFinalized(eventId, recipientId)
+		finalized: isFinalized(eventId, recipientId),
+		listDoneAt: listDoneAt(eventId, recipientId)
 	};
 }
 
@@ -420,7 +438,13 @@ export function overview(eventId: number, viewerId: number) {
 			   (SELECT COUNT(*) FROM wishes w
 			      WHERE w.event_id = @event AND w.owner_id = u.id AND w.buyer_id = @viewer) AS my_purchases,
 			   COALESCE((SELECT finalized FROM recipient_status r
-			      WHERE r.event_id = @event AND r.recipient_id = u.id), 0) AS finalized
+			      WHERE r.event_id = @event AND r.recipient_id = u.id), 0) AS finalized,
+			   (SELECT list_done_at IS NOT NULL FROM recipient_status r
+			      WHERE r.event_id = @event AND r.recipient_id = u.id) AS list_done,
+			   (SELECT COUNT(*) FROM wishes w JOIN recipient_status r
+			      ON r.event_id = w.event_id AND r.recipient_id = w.owner_id
+			      WHERE w.event_id = @event AND w.owner_id = u.id AND w.added_by IS NULL
+			        AND w.created_at > r.list_done_at) AS new_since_done
 			 FROM users u WHERE u.id != @viewer ORDER BY u.name`
 		)
 		.all({ event: eventId, viewer: viewerId }) as {
@@ -433,6 +457,8 @@ export function overview(eventId: number, viewerId: number) {
 		new_comments: number;
 		my_purchases: number;
 		finalized: number;
+		list_done: number | null;
+		new_since_done: number;
 	}[];
 }
 
